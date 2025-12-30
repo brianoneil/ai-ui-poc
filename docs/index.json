@@ -1,0 +1,63 @@
+{
+  "generatedAt": "2025-12-21T18:24:50.913Z",
+  "sources": [
+    {
+      "name": "agent-decision-tree",
+      "type": "npm",
+      "version": "unknown",
+      "path": "docs/agent-decision-tree"
+    }
+  ],
+  "files": [
+    {
+      "path": "docs/agent-decision-tree/AI_USAGE.md",
+      "source": "agent-decision-tree",
+      "absolutePath": "/Users/boneil/projects/brainivy/ai-ui/docs/agent-decision-tree/AI_USAGE.md",
+      "title": "Agent Decision Tree: AI Usage Guide",
+      "description": "",
+      "tags": [],
+      "lastModified": "2025-12-21T18:24:50.911Z",
+      "wordCount": 355,
+      "tokenCount": 704,
+      "sections": [
+        {
+          "title": "Agent Decision Tree: AI Usage Guide",
+          "level": 1
+        },
+        {
+          "title": "Overview",
+          "level": 2
+        },
+        {
+          "title": "Core API",
+          "level": 2
+        },
+        {
+          "title": "1. Initialization",
+          "level": 3
+        },
+        {
+          "title": "2. Task Execution",
+          "level": 3
+        },
+        {
+          "title": "3. Complexity Levels",
+          "level": 3
+        },
+        {
+          "title": "Advanced Features",
+          "level": 2
+        },
+        {
+          "title": "Memory & Auto-Learning",
+          "level": 3
+        },
+        {
+          "title": "Universal Provider",
+          "level": 3
+        }
+      ]
+    }
+  ],
+  "tags": {}
+}
