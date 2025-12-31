@@ -13,7 +13,7 @@ import {
   InfographicVisualStyle,
   InfographicType 
 } from '@/services/infographicImageService';
-import { ImageGenerationResult } from '@/services/geminiImageService';
+import { ImageGenerationResult, ImageStyle, STYLE_NAMES } from '@/services/geminiImageService';
 import { useState, useMemo, useCallback } from 'react';
 import {
   ActivityIndicator,
@@ -28,11 +28,15 @@ import {
   TextInput,
   View,
   Alert,
+  Share,
+  ActionSheetIOS,
+  Platform,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Sharing from 'expo-sharing';
+import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -67,8 +71,8 @@ const INFOGRAPHIC_TYPES: Array<{
   },
 ];
 
-// Visual styles for the AI-generated infographic
-const VISUAL_STYLES: Array<{
+// Layout styles for the infographic
+const LAYOUT_STYLES: Array<{
   id: InfographicVisualStyle;
   name: string;
   icon: keyof typeof Ionicons.glyphMap;
@@ -82,15 +86,33 @@ const VISUAL_STYLES: Array<{
   { id: 'dramatic', name: 'Dramatic', icon: 'thunderstorm-outline', description: 'Cinematic' },
 ];
 
+// Art styles (rendering styles)
+const ART_STYLES: Array<{
+  id: ImageStyle;
+  name: string;
+}> = [
+  { id: 'realistic', name: STYLE_NAMES.realistic },
+  { id: 'caricature', name: STYLE_NAMES.caricature },
+  { id: 'cartoon', name: STYLE_NAMES.cartoon },
+  { id: 'watercolor', name: STYLE_NAMES.watercolor },
+  { id: 'anime', name: STYLE_NAMES.anime },
+  { id: 'chalkboard', name: STYLE_NAMES.chalkboard },
+];
+
 export default function InfographicScreen() {
   const { currentConditions, sevenDayForecast, locationName } = useWeather();
   
   // Infographic settings
-  const [selectedType, setSelectedType] = useState<InfographicType>('weekOverview');
+  const [selectedType, setSelectedType] = useState<InfographicType>('dayFlow');
   const [selectedStyle, setSelectedStyle] = useState<InfographicVisualStyle>('modern');
+  const [selectedArtStyle, setSelectedArtStyle] = useState<ImageStyle>('realistic');
   const [showLandmark, setShowLandmark] = useState(true);
   const [customBrandName, setCustomBrandName] = useState('');
   const [customTagline, setCustomTagline] = useState('');
+  
+  // Custom branding image
+  const [customImageUri, setCustomImageUri] = useState<string | null>(null);
+  const [imageUrl, setImageUrl] = useState('');
   
   // Generation state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -103,6 +125,95 @@ export default function InfographicScreen() {
     const suggestion = getPrimaryLandmark(locationName);
     return suggestion?.name;
   }, [locationName, showLandmark]);
+
+  // Handle selecting image from photo library
+  const handleSelectFromPhotos = async () => {
+    try {
+      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      
+      if (!permissionResult.granted) {
+        Alert.alert('Permission Required', 'Please allow access to your photo library to select an image.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 1,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setCustomImageUri(result.assets[0].uri);
+        setImageUrl('');
+      }
+    } catch (err) {
+      console.error('Error selecting image:', err);
+      Alert.alert('Error', 'Failed to select image from photos');
+    }
+  };
+
+  // Handle pasting image from clipboard
+  const handlePasteFromClipboard = async () => {
+    try {
+      const hasImage = await Clipboard.hasImageAsync();
+      
+      if (!hasImage) {
+        Alert.alert('No Image', 'No image found in clipboard. Copy an image first.');
+        return;
+      }
+
+      const image = await Clipboard.getImageAsync({ format: 'png' });
+      
+      if (image) {
+        // Save clipboard image to temp file
+        const filename = `clipboard-image-${Date.now()}.png`;
+        const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+        
+        await FileSystem.writeAsStringAsync(fileUri, image.data, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        
+        setCustomImageUri(fileUri);
+        setImageUrl('');
+        Alert.alert('Success', 'Image pasted from clipboard');
+      }
+    } catch (err) {
+      console.error('Error pasting from clipboard:', err);
+      Alert.alert('Error', 'Failed to paste image from clipboard');
+    }
+  };
+
+  // Handle loading image from URL
+  const handleLoadFromUrl = async () => {
+    if (!imageUrl.trim()) {
+      Alert.alert('Error', 'Please enter a valid image URL');
+      return;
+    }
+
+    try {
+      // Download the image to local cache
+      const filename = `url-image-${Date.now()}.png`;
+      const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+      
+      const downloadResult = await FileSystem.downloadAsync(imageUrl, fileUri);
+      
+      if (downloadResult.status === 200) {
+        setCustomImageUri(downloadResult.uri);
+        Alert.alert('Success', 'Image loaded from URL');
+      } else {
+        throw new Error('Failed to download image');
+      }
+    } catch (err) {
+      console.error('Error loading image from URL:', err);
+      Alert.alert('Error', 'Failed to load image from URL. Please check the URL and try again.');
+    }
+  };
+
+  // Clear custom image and use default
+  const handleClearCustomImage = () => {
+    setCustomImageUri(null);
+    setImageUrl('');
+  };
 
   // Generate the infographic
   const handleGenerate = useCallback(async () => {
@@ -121,9 +232,11 @@ export default function InfographicScreen() {
         locationName,
         infographicType: selectedType,
         visualStyle: selectedStyle,
+        artStyle: selectedArtStyle,
         landmark: showLandmark ? landmark : undefined,
         brandName: customBrandName || undefined,
         tagline: customTagline || undefined,
+        customImageUri: customImageUri || undefined,
       });
       
       setGeneratedImage(result);
@@ -138,11 +251,13 @@ export default function InfographicScreen() {
     currentConditions, 
     locationName, 
     selectedType,
-    selectedStyle, 
+    selectedStyle,
+    selectedArtStyle,
     showLandmark, 
     landmark, 
     customBrandName, 
-    customTagline
+    customTagline,
+    customImageUri
   ]);
 
   // Save/share the generated image
@@ -150,9 +265,12 @@ export default function InfographicScreen() {
     if (!generatedImage) return;
 
     try {
-      // First save to a temp file
-      const filename = `weather-infographic-${Date.now()}.png`;
-      const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+      // Determine the correct file extension based on mime type
+      const extension = generatedImage.mimeType === 'image/jpeg' ? 'jpg' : 'png';
+      const filename = `weather-infographic-${Date.now()}.${extension}`;
+      const fileUri = Platform.OS === 'ios' 
+        ? `${FileSystem.documentDirectory}${filename}`
+        : `${FileSystem.cacheDirectory}${filename}`;
       
       console.log('📁 Saving infographic to:', fileUri);
       
@@ -162,22 +280,71 @@ export default function InfographicScreen() {
       
       console.log('✅ File saved successfully');
 
-      // Check if sharing is available
-      const isAvailable = await Sharing.isAvailableAsync();
-      console.log('📤 Sharing available:', isAvailable);
-      
-      if (isAvailable) {
-        await Sharing.shareAsync(fileUri, {
-          mimeType: 'image/png',
-          dialogTitle: 'Share Weather Infographic',
-        });
-      } else {
-        Alert.alert(
-          'Saved!',
-          'Image saved. Sharing is not available on this device.',
-          [{ text: 'OK' }]
-        );
+      // Verify the file exists and get info
+      const fileInfo = await FileSystem.getInfoAsync(fileUri);
+      console.log('📄 File info:', JSON.stringify(fileInfo, null, 2));
+
+      if (!fileInfo.exists) {
+        throw new Error('File was not saved successfully');
       }
+      
+      if (!fileInfo.size || fileInfo.size === 0) {
+        throw new Error('File is empty - no data was written');
+      }
+      
+      console.log('📊 File size:', fileInfo.size, 'bytes');
+      console.log('📍 File URI:', fileUri);
+      console.log('🖼️ Image data length:', generatedImage.imageData.length, 'chars');
+      console.log('🎨 Image mime type:', generatedImage.mimeType);
+      
+      // Ensure proper file:// URI format for iOS
+      let shareUri = fileUri;
+      if (Platform.OS === 'ios' && !fileUri.startsWith('file://')) {
+        shareUri = `file://${fileUri}`;
+        console.log('📍 Formatted share URI:', shareUri);
+      }
+
+      // Use platform-specific share APIs for better preview support
+      if (Platform.OS === 'ios') {
+        // iOS: Use ActionSheetIOS for proper image preview support
+        ActionSheetIOS.showShareActionSheetWithOptions(
+          {
+            url: shareUri,
+            message: 'Check out this weather forecast!',
+            subject: 'Weather Infographic',
+          },
+          (error) => {
+            console.error('❌ Share failed:', error);
+            Alert.alert('Error', 'Failed to share image');
+          },
+          (success, method) => {
+            if (success) {
+              console.log('✅ Shared successfully via:', method);
+            } else {
+              console.log('📤 Share sheet dismissed');
+            }
+          }
+        );
+      } else {
+        // Android: Use Share.share
+        const result = await Share.share({
+          url: shareUri,
+          title: 'Weather Infographic',
+          message: 'Check out this weather forecast!',
+        });
+        
+        if (result.action === Share.sharedAction) {
+          console.log('✅ Shared successfully');
+          if (result.activityType) {
+            console.log('Shared via:', result.activityType);
+          }
+        } else if (result.action === Share.dismissedAction) {
+          console.log('📤 Share sheet dismissed');
+        }
+      }
+      
+      console.log('🎯 Share URI used:', shareUri);
+      console.log('📱 Platform:', Platform.OS);
     } catch (err) {
       console.error('❌ Failed to save/share image:', err);
       Alert.alert(
@@ -297,6 +464,76 @@ export default function InfographicScreen() {
           </Text>
         </Pressable>
 
+        {/* Branding Image Selector */}
+        <View style={styles.sectionContainer}>
+          <Text style={styles.sectionTitle}>Branding Image</Text>
+          
+          {/* Image Preview */}
+          {customImageUri && (
+            <View style={styles.imagePreviewContainer}>
+              <Image 
+                source={{ uri: customImageUri }} 
+                style={styles.imagePreview}
+                resizeMode="cover"
+              />
+              <Pressable 
+                style={styles.clearImageButton}
+                onPress={handleClearCustomImage}
+              >
+                <Ionicons name="close-circle" size={24} color="#fff" />
+              </Pressable>
+            </View>
+          )}
+          
+          {/* Image Source Buttons */}
+          <View style={styles.imageSourceContainer}>
+            <Pressable
+              style={styles.imageSourceButton}
+              onPress={handleSelectFromPhotos}
+            >
+              <Ionicons name="images-outline" size={20} color="#007AFF" />
+              <Text style={styles.imageSourceButtonText}>Photos</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.imageSourceButton}
+              onPress={handlePasteFromClipboard}
+            >
+              <Ionicons name="clipboard-outline" size={20} color="#007AFF" />
+              <Text style={styles.imageSourceButtonText}>Paste</Text>
+            </Pressable>
+          </View>
+
+          {/* URL Input */}
+          <View style={styles.urlInputContainer}>
+            <TextInput
+              style={styles.urlInput}
+              placeholder="Or enter image URL"
+              placeholderTextColor="#999"
+              value={imageUrl}
+              onChangeText={setImageUrl}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Pressable 
+              style={[
+                styles.urlLoadButton,
+                !imageUrl.trim() && styles.urlLoadButtonDisabled
+              ]}
+              onPress={handleLoadFromUrl}
+              disabled={!imageUrl.trim()}
+            >
+              <Ionicons name="download-outline" size={20} color={imageUrl.trim() ? '#fff' : '#ccc'} />
+            </Pressable>
+          </View>
+
+          {!customImageUri && (
+            <Text style={styles.defaultImageNote}>
+              Using default branding image
+            </Text>
+          )}
+        </View>
+
         {/* Type Selector */}
         <View style={styles.sectionContainer}>
           <Text style={styles.sectionTitle}>Infographic Type</Text>
@@ -334,15 +571,43 @@ export default function InfographicScreen() {
           </View>
         </View>
 
-        {/* Style Selector */}
+        {/* Art Style Selector */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionTitle}>Visual Style</Text>
+          <Text style={styles.sectionTitle}>Art Style</Text>
           <ScrollView 
             horizontal 
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.styleScrollContent}
           >
-            {VISUAL_STYLES.map((style) => (
+            {ART_STYLES.map((style) => (
+              <Pressable
+                key={style.id}
+                style={[
+                  styles.artStyleCard,
+                  selectedArtStyle === style.id && styles.artStyleCardSelected
+                ]}
+                onPress={() => setSelectedArtStyle(style.id)}
+              >
+                <Text style={[
+                  styles.artStyleName,
+                  selectedArtStyle === style.id && styles.artStyleNameSelected
+                ]}>
+                  {style.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+
+        {/* Layout Style Selector */}
+        <View style={styles.sectionContainer}>
+          <Text style={styles.sectionTitle}>Layout Style</Text>
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.styleScrollContent}
+          >
+            {LAYOUT_STYLES.map((style) => (
               <Pressable
                 key={style.id}
                 style={[
@@ -575,6 +840,83 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
   },
+  imagePreviewContainer: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+    borderRadius: 12,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  imagePreview: {
+    width: '100%',
+    height: 150,
+    backgroundColor: '#f0f0f0',
+  },
+  clearImageButton: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: 12,
+    padding: 4,
+  },
+  imageSourceContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    gap: 12,
+    marginBottom: 12,
+  },
+  imageSourceButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#fff',
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#007AFF',
+  },
+  imageSourceButtonText: {
+    color: '#007AFF',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  urlInputContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    gap: 8,
+    marginBottom: 12,
+  },
+  urlInput: {
+    flex: 1,
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#333',
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+  },
+  urlLoadButton: {
+    backgroundColor: '#007AFF',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  urlLoadButtonDisabled: {
+    backgroundColor: '#e0e0e0',
+  },
+  defaultImageNote: {
+    paddingHorizontal: 20,
+    fontSize: 13,
+    color: '#888',
+    fontStyle: 'italic',
+  },
   sectionContainer: {
     marginTop: 24,
   },
@@ -621,6 +963,27 @@ const styles = StyleSheet.create({
   },
   typeDescriptionSelected: {
     color: 'rgba(255,255,255,0.8)',
+  },
+  artStyleCard: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  artStyleCardSelected: {
+    backgroundColor: '#007AFF',
+    borderColor: '#005ecb',
+  },
+  artStyleName: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#333',
+  },
+  artStyleNameSelected: {
+    color: '#fff',
+    fontWeight: '600',
   },
   styleScrollContent: {
     paddingHorizontal: 16,

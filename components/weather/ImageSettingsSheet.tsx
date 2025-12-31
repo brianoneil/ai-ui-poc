@@ -9,7 +9,7 @@ interface ImageSettingsSheetProps {
 }
 
 // All available styles in order
-const STYLES: ImageStyle[] = ['realistic', 'caricature', 'cartoon', 'watercolor', 'anime'];
+const STYLES: ImageStyle[] = ['realistic', 'caricature', 'cartoon', 'watercolor', 'anime', 'chalkboard'];
 
 // All available holiday themes
 const HOLIDAYS: HolidayTheme[] = ['none', 'auto', 'christmas', 'halloween', 'thanksgiving', 'newyear', 'valentines', 'easter'];

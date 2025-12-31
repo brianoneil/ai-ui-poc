@@ -16,7 +16,8 @@ export type ImageStyle =
   | 'caricature'
   | 'cartoon'
   | 'watercolor'
-  | 'anime';
+  | 'anime'
+  | 'chalkboard';
 
 // Style descriptions for prompts
 const STYLE_PROMPTS: Record<ImageStyle, string> = {
@@ -25,6 +26,7 @@ const STYLE_PROMPTS: Record<ImageStyle, string> = {
   cartoon: 'vibrant cartoon style, bold colors, clean lines, simplified shapes, fun and cheerful',
   watercolor: 'soft watercolor painting style, gentle brush strokes, flowing colors, artistic and dreamy',
   anime: 'anime/manga style, expressive eyes, dynamic poses, vibrant colors, Japanese animation aesthetic',
+  chalkboard: 'chalkboard art style with chalk textures, hand-drawn appearance, white and colored chalk on dark slate background, rustic and nostalgic feel, casual handwriting and illustrations',
 };
 
 // Style display names
@@ -34,6 +36,7 @@ export const STYLE_NAMES: Record<ImageStyle, string> = {
   cartoon: 'Cartoon 🎨',
   watercolor: 'Watercolor 🖌️',
   anime: 'Anime ✨',
+  chalkboard: 'Chalkboard 🖍️',
 };
 
 // Available holiday themes
@@ -182,11 +185,43 @@ async function loadSourceImage(): Promise<{ data: string; mimeType: string } | n
 }
 
 /**
+ * Load a custom image from URI and convert to base64
+ */
+async function loadCustomImage(uri: string): Promise<{ data: string; mimeType: string } | null> {
+  try {
+    console.log('📸 Loading custom image from:', uri);
+    
+    // Read the file as base64
+    const base64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    // Determine mime type from URI
+    let mimeType = 'image/png';
+    if (uri.toLowerCase().endsWith('.jpg') || uri.toLowerCase().endsWith('.jpeg')) {
+      mimeType = 'image/jpeg';
+    } else if (uri.toLowerCase().endsWith('.webp')) {
+      mimeType = 'image/webp';
+    }
+
+    return {
+      data: base64,
+      mimeType,
+    };
+  } catch (error) {
+    console.error('Failed to load custom image:', error);
+    return null;
+  }
+}
+
+/**
  * Generate an image using Gemini 3 Pro Image
  * @param prompt - The text prompt describing the image to generate
+ * @param customImageUri - Optional custom image URI to use instead of default source image
+ * @param artStyle - Optional art style to use (overrides currentStyle)
  * @returns Base64 encoded image data
  */
-export async function generateImage(prompt: string): Promise<ImageGenerationResult> {
+export async function generateImage(prompt: string, customImageUri?: string, artStyle?: ImageStyle): Promise<ImageGenerationResult> {
   if (!GEMINI_API_KEY) {
     throw new Error('Gemini API key not configured. Please add EXPO_PUBLIC_GEMINI_API_KEY to your .env file');
   }
@@ -197,14 +232,17 @@ export async function generateImage(prompt: string): Promise<ImageGenerationResu
   try {
     // Load the source image to extract elements from
     console.log('📸 Loading source image...');
-    const sourceImage = await loadSourceImage();
+    const sourceImage = customImageUri 
+      ? await loadCustomImage(customImageUri)
+      : await loadSourceImage();
 
     // Build the parts array - include source image if available
     const parts: any[] = [];
 
-    // Get the style prompt
-    const stylePrompt = STYLE_PROMPTS[currentStyle];
-    console.log(`🎨 Using ${STYLE_NAMES[currentStyle]} style`);
+    // Get the style prompt (use provided artStyle or current global style)
+    const styleToUse = artStyle || currentStyle;
+    const stylePrompt = STYLE_PROMPTS[styleToUse];
+    console.log(`🎨 Using ${STYLE_NAMES[styleToUse]} art style`);
 
     // Get the holiday prompt (auto-detect if needed)
     const activeHoliday = currentHoliday === 'auto' ? getAutoHoliday() : currentHoliday;

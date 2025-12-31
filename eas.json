@@ -6,13 +6,34 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_WEATHER_API_KEY": "${EXPO_PUBLIC_WEATHER_API_KEY}",
+        "EXPO_PUBLIC_OPENROUTER_API_KEY": "${EXPO_PUBLIC_OPENROUTER_API_KEY}",
+        "EXPO_PUBLIC_GEMINI_API_KEY": "${EXPO_PUBLIC_GEMINI_API_KEY}",
+        "EXPO_PUBLIC_OPENAI_API_KEY": "${EXPO_PUBLIC_OPENAI_API_KEY}",
+        "EXPO_PUBLIC_SUN_API_TOKEN": "${EXPO_PUBLIC_SUN_API_TOKEN}"
+      }
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_WEATHER_API_KEY": "${EXPO_PUBLIC_WEATHER_API_KEY}",
+        "EXPO_PUBLIC_OPENROUTER_API_KEY": "${EXPO_PUBLIC_OPENROUTER_API_KEY}",
+        "EXPO_PUBLIC_GEMINI_API_KEY": "${EXPO_PUBLIC_GEMINI_API_KEY}",
+        "EXPO_PUBLIC_OPENAI_API_KEY": "${EXPO_PUBLIC_OPENAI_API_KEY}",
+        "EXPO_PUBLIC_SUN_API_TOKEN": "${EXPO_PUBLIC_SUN_API_TOKEN}"
+      }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_WEATHER_API_KEY": "${EXPO_PUBLIC_WEATHER_API_KEY}",
+        "EXPO_PUBLIC_OPENROUTER_API_KEY": "${EXPO_PUBLIC_OPENROUTER_API_KEY}",
+        "EXPO_PUBLIC_GEMINI_API_KEY": "${EXPO_PUBLIC_GEMINI_API_KEY}",
+        "EXPO_PUBLIC_OPENAI_API_KEY": "${EXPO_PUBLIC_OPENAI_API_KEY}",
+        "EXPO_PUBLIC_SUN_API_TOKEN": "${EXPO_PUBLIC_SUN_API_TOKEN}"
+      }
     }
   },
   "submit": {

@@ -9,7 +9,7 @@
  * - 'dayFlow': Flowing narrative style with visual transitions between days
  */
 
-import { generateImage, ImageGenerationResult, ImageStyle, getImageStyle } from './geminiImageService';
+import { generateImage, ImageGenerationResult, ImageStyle } from './geminiImageService';
 import { SevenDayForecastDay, SevenDayForecastData } from './sevenDayForecastService';
 import { CurrentConditionsData } from './currentConditionsService';
 import { getPrimaryLandmark } from '@/utils/landmarkSuggestions';
@@ -19,7 +19,7 @@ export type InfographicType =
   | 'weekOverview'  // Grid/card style - all days at once
   | 'dayFlow';      // Flowing narrative with transitions
 
-// Infographic visual styles
+// Infographic visual styles (layout/design styles)
 export type InfographicVisualStyle = 
   | 'modern'      // Clean, minimal, gradient backgrounds
   | 'editorial'   // Magazine-style layout
@@ -28,7 +28,7 @@ export type InfographicVisualStyle =
   | 'playful'     // Fun, colorful, illustrated
   | 'dramatic';   // Cinematic, atmospheric
 
-// Style descriptions for prompts
+// Style descriptions for prompts (layout/design styles)
 const INFOGRAPHIC_STYLE_PROMPTS: Record<InfographicVisualStyle, string> = {
   modern: 'modern minimalist design, clean typography, subtle gradients, professional layout, sleek and contemporary',
   editorial: 'editorial magazine style, sophisticated typography, elegant layout, print-quality design, refined aesthetics',
@@ -47,13 +47,19 @@ export interface InfographicGenerationParams {
   // Infographic type
   infographicType?: InfographicType;
   
-  // Visual style
+  // Visual style (layout)
   visualStyle?: InfographicVisualStyle;
+  
+  // Art style (rendering style)
+  artStyle?: ImageStyle;
   
   // Optional customization
   landmark?: string;
   brandName?: string;
   tagline?: string;
+  
+  // Optional custom branding/source image URI
+  customImageUri?: string;
   
   // Optional background image to incorporate (sponsor asset)
   backgroundImageDescription?: string;
@@ -159,6 +165,22 @@ CRITICAL REQUIREMENTS:
 7. NO watermarks or stock photo marks
 8. Text must be legible and properly sized for mobile viewing
 9. Use appropriate weather-related colors (blues for rain, yellows for sun, etc.)
+
+SOURCE IMAGE INTEGRATION (CRITICAL):
+- If a source/sponsor image is provided, integrate its elements ONCE as an INTEGRAL part of the infographic design
+- DO NOT repeat the source image elements for each day - they should appear ONE TIME only in the composition
+- Weave the source elements into the overall infographic layout as key visual features
+- The source elements should be part of the design language - characters, objects, or features that are incorporated into the header, center focal point, or as part of the overall scene
+- Make them feel like they belong in the infographic, not like a separate layer or repeated decoration
+- Example: If source has characters/objects, show them once engaging with or observing the weather data
+- The elements should enhance and complement the data presentation, integrated naturally into the visual hierarchy
+
+TEXT AND LOGO PRESERVATION (ABSOLUTELY CRITICAL):
+- ANY logos, brand names, text, or words in the source image MUST be reproduced EXACTLY as they appear
+- DO NOT modify, stylize, or change any text - it must match the original perfectly
+- Logos must maintain their exact appearance, colors, fonts, and proportions
+- If there is company branding or text in the source image, preserve it character-for-character
+- This is non-negotiable for brand consistency and legal requirements
 
 Generate this as a polished, professional infographic that someone would want to share.
 `.trim();
@@ -270,6 +292,23 @@ CRITICAL REQUIREMENTS:
 9. NO watermarks or stock photo marks
 10. This should look like a premium, shareable social media graphic
 
+SOURCE IMAGE INTEGRATION (CRITICAL):
+- If a source/sponsor image is provided, integrate its elements ONCE as an INTEGRAL part of the flowing infographic narrative
+- DO NOT repeat the source image elements for each day - they should appear ONE TIME only in the composition
+- Weave the source elements into the flow as key visual anchors or focal points
+- The source elements should be part of the storytelling - characters, objects, or features that interact with or observe the weather journey
+- Make them feel like they're experiencing the weather story alongside the viewer
+- Example: If source has characters/objects, position them once in the composition (header, center, or footer) where they relate to the overall weather narrative
+- The elements should feel natural and integrated into the visual flow, not duplicated across each day's section
+- Think of them as protagonists in the weather story - present once, not repeated
+
+TEXT AND LOGO PRESERVATION (ABSOLUTELY CRITICAL):
+- ANY logos, brand names, text, or words in the source image MUST be reproduced EXACTLY as they appear
+- DO NOT modify, stylize, or change any text - it must match the original perfectly
+- Logos must maintain their exact appearance, colors, fonts, and proportions
+- If there is company branding or text in the source image, preserve it character-for-character
+- This is non-negotiable for brand consistency and legal requirements
+
 Generate a visually stunning, flowing weather story infographic.
 `.trim();
 }
@@ -300,11 +339,13 @@ export async function generateWeatherInfographic(
     forecast,
     currentConditions,
     locationName,
-    infographicType = 'weekOverview',
+    infographicType = 'dayFlow',
     visualStyle = 'modern',
+    artStyle = 'realistic',
     landmark,
     brandName,
     tagline,
+    customImageUri,
     backgroundImageDescription,
   } = params;
 
@@ -362,11 +403,13 @@ export async function generateWeatherInfographic(
   console.log('📊 Generating weather infographic...');
   console.log('Type:', infographicType);
   console.log('Location:', locationName);
-  console.log('Style:', visualStyle);
+  console.log('Layout Style:', visualStyle);
+  console.log('Art Style:', artStyle);
   console.log('Landmark:', displayLandmark || 'none');
+  console.log('Custom Image:', customImageUri ? 'Yes' : 'Default');
   
   try {
-    const result = await generateImage(prompt);
+    const result = await generateImage(prompt, customImageUri, artStyle);
     console.log('✅ Infographic generated successfully!');
     return result;
   } catch (error) {
