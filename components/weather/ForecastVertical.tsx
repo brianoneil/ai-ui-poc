@@ -1,14 +1,14 @@
-import { getWeatherIconUrl } from '@/services/weather';
-import type { ForecastDay } from '@/types/weather';
+import { getSimpleWeatherIconUrl, SevenDayForecastDay } from '@/services/sevenDayForecastService';
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 interface ForecastVerticalProps {
-  forecastDays: ForecastDay[];
+  forecastDays: SevenDayForecastDay[];
 }
 
 /**
  * Vertical list forecast
+ * Displays weather data from IBM Weather Channel API
  * Best for: Detailed daily view, scrollable content
  */
 export function ForecastVertical({ forecastDays }: ForecastVerticalProps) {
@@ -17,7 +17,7 @@ export function ForecastVertical({ forecastDays }: ForecastVerticalProps) {
   today.setHours(0, 0, 0, 0);
 
   const futureDays = forecastDays.filter(day => {
-    const forecastDate = new Date(day.date);
+    const forecastDate = new Date(day.validTimeLocal);
     forecastDate.setHours(0, 0, 0, 0);
     return forecastDate >= today;
   });
@@ -27,31 +27,39 @@ export function ForecastVertical({ forecastDays }: ForecastVerticalProps) {
       <Text style={styles.title}>{futureDays.length}-Day Forecast</Text>
       {futureDays.map((day, index) => (
         <View
-          key={day.date}
+          key={day.validTimeLocal || index}
           style={[
             styles.dayRow,
             index === futureDays.length - 1 && styles.lastRow
           ]}
         >
-          <Text style={styles.dateText}>
-            {new Date(day.date).toLocaleDateString('en-US', { 
-              weekday: 'short', 
-              month: 'short', 
-              day: 'numeric' 
-            })}
-          </Text>
-          <Image
-            source={{ uri: getWeatherIconUrl(day.day.condition.icon) }}
-            style={styles.icon}
-            contentFit="contain"
-          />
+          <View style={styles.dateContainer}>
+            <Text style={styles.dayText}>{day.dayOfWeek.substring(0, 3)}</Text>
+            <Text style={styles.dateText}>
+              {new Date(day.validTimeLocal).toLocaleDateString('en-US', { 
+                month: 'short', 
+                day: 'numeric' 
+              })}
+            </Text>
+          </View>
+          {day.iconCodeDay && (
+            <Image
+              source={{ uri: getSimpleWeatherIconUrl(day.iconCodeDay) }}
+              style={styles.icon}
+              contentFit="contain"
+            />
+          )}
           <Text style={styles.conditionText} numberOfLines={1}>
-            {day.day.condition.text}
+            {day.wxPhraseShort || day.narrative?.split('.')[0] || 'N/A'}
           </Text>
           <View style={styles.tempContainer}>
-            <Text style={styles.highTemp}>{Math.round(day.day.maxtemp_f)}°</Text>
+            <Text style={styles.highTemp}>
+              {day.temperatureMax !== null ? `${Math.round(day.temperatureMax)}°` : '--'}
+            </Text>
             <Text style={styles.separator}>/</Text>
-            <Text style={styles.lowTemp}>{Math.round(day.day.mintemp_f)}°</Text>
+            <Text style={styles.lowTemp}>
+              {day.temperatureMin !== null ? `${Math.round(day.temperatureMin)}°` : '--'}
+            </Text>
           </View>
         </View>
       ))}
@@ -85,11 +93,17 @@ const styles = StyleSheet.create({
   lastRow: {
     borderBottomWidth: 0,
   },
-  dateText: {
-    flex: 1,
+  dateContainer: {
+    width: 60,
+  },
+  dayText: {
     fontSize: 16,
-    fontWeight: '500',
+    fontWeight: '600',
     color: '#333',
+  },
+  dateText: {
+    fontSize: 12,
+    color: '#666',
   },
   icon: {
     width: 40,
@@ -120,4 +134,3 @@ const styles = StyleSheet.create({
     color: '#666',
   },
 });
-

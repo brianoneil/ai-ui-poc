@@ -1,14 +1,14 @@
-import { getWeatherIconUrl } from '@/services/weather';
-import type { ForecastDay } from '@/types/weather';
+import { getSimpleWeatherIconUrl, SevenDayForecastDay } from '@/services/sevenDayForecastService';
 import { Image } from 'expo-image';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 interface ForecastHorizontalProps {
-  forecastDays: ForecastDay[];
+  forecastDays: SevenDayForecastDay[];
 }
 
 /**
  * Horizontal scrolling forecast
+ * Displays weather data from IBM Weather Channel API
  * Best for: Quick overview, space-efficient
  */
 export function ForecastHorizontal({ forecastDays }: ForecastHorizontalProps) {
@@ -17,7 +17,7 @@ export function ForecastHorizontal({ forecastDays }: ForecastHorizontalProps) {
   today.setHours(0, 0, 0, 0);
 
   const futureDays = forecastDays.filter(day => {
-    const forecastDate = new Date(day.date);
+    const forecastDate = new Date(day.validTimeLocal);
     forecastDate.setHours(0, 0, 0, 0);
     return forecastDate >= today;
   });
@@ -30,18 +30,22 @@ export function ForecastHorizontal({ forecastDays }: ForecastHorizontalProps) {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {futureDays.map((day) => (
-          <View key={day.date} style={styles.dayCard}>
-            <Text style={styles.dateText}>
-              {new Date(day.date).toLocaleDateString('en-US', { weekday: 'short' })}
+        {futureDays.map((day, index) => (
+          <View key={day.validTimeLocal || index} style={styles.dayCard}>
+            <Text style={styles.dateText}>{day.dayOfWeek.substring(0, 3)}</Text>
+            {day.iconCodeDay && (
+              <Image
+                source={{ uri: getSimpleWeatherIconUrl(day.iconCodeDay) }}
+                style={styles.icon}
+                contentFit="contain"
+              />
+            )}
+            <Text style={styles.highTemp}>
+              {day.temperatureMax !== null ? `${Math.round(day.temperatureMax)}°` : '--'}
             </Text>
-            <Image
-              source={{ uri: getWeatherIconUrl(day.day.condition.icon) }}
-              style={styles.icon}
-              contentFit="contain"
-            />
-            <Text style={styles.highTemp}>{Math.round(day.day.maxtemp_f)}°</Text>
-            <Text style={styles.lowTemp}>{Math.round(day.day.mintemp_f)}°</Text>
+            <Text style={styles.lowTemp}>
+              {day.temperatureMin !== null ? `${Math.round(day.temperatureMin)}°` : '--'}
+            </Text>
           </View>
         ))}
       </ScrollView>
@@ -96,4 +100,3 @@ const styles = StyleSheet.create({
     color: '#666',
   },
 });
-

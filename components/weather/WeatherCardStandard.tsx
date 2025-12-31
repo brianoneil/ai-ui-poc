@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import type { CurrentWeather, Location } from '@/types/weather';
-import { getWeatherIconUrl } from '@/services/weather';
+import { getWeatherIconUrl } from '@/utils/weatherIcons';
 
 interface WeatherCardStandardProps {
   current: CurrentWeather;

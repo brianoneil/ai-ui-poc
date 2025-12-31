@@ -1,14 +1,14 @@
-import { getWeatherIconUrl } from '@/services/weather';
-import type { ForecastDay } from '@/types/weather';
+import { getSimpleWeatherIconUrl, SevenDayForecastDay } from '@/services/sevenDayForecastService';
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 interface ForecastCardsProps {
-  forecastDays: ForecastDay[];
+  forecastDays: SevenDayForecastDay[];
 }
 
 /**
- * Card-based forecast grid
+ * Card-based forecast grid for 7-day weather forecast
+ * Displays weather data from IBM Weather Channel API
  * Best for: Visual emphasis, tablet/wide screens
  */
 export function ForecastCards({ forecastDays }: ForecastCardsProps) {
@@ -17,7 +17,7 @@ export function ForecastCards({ forecastDays }: ForecastCardsProps) {
   today.setHours(0, 0, 0, 0);
 
   const futureDays = forecastDays.filter(day => {
-    const forecastDate = new Date(day.date);
+    const forecastDate = new Date(day.validTimeLocal);
     forecastDate.setHours(0, 0, 0, 0);
     return forecastDate >= today;
   });
@@ -26,35 +26,54 @@ export function ForecastCards({ forecastDays }: ForecastCardsProps) {
     <View style={styles.container}>
       <Text style={styles.title}>{futureDays.length}-Day Forecast</Text>
       <View style={styles.grid}>
-        {futureDays.map((day) => (
-          <View key={day.date} style={styles.card}>
+        {futureDays.map((day, index) => (
+          <View key={day.validTimeLocal || index} style={styles.card}>
+            {/* Day of week and date */}
+            <Text style={styles.dayText}>{day.dayOfWeek}</Text>
             <Text style={styles.dateText}>
-              {new Date(day.date).toLocaleDateString('en-US', { 
-                weekday: 'short',
+              {new Date(day.validTimeLocal).toLocaleDateString('en-US', { 
                 month: 'short',
                 day: 'numeric'
               })}
             </Text>
-            <Image
-              source={{ uri: getWeatherIconUrl(day.day.condition.icon) }}
-              style={styles.icon}
-              contentFit="contain"
-            />
+            
+            {/* Weather icon */}
+            {day.iconCodeDay && (
+              <Image
+                source={{ uri: getSimpleWeatherIconUrl(day.iconCodeDay) }}
+                style={styles.icon}
+                contentFit="contain"
+              />
+            )}
+            
+            {/* Weather condition text */}
             <Text style={styles.conditionText} numberOfLines={2}>
-              {day.day.condition.text}
+              {day.wxPhraseShort || day.narrative?.split('.')[0] || 'N/A'}
             </Text>
+            
+            {/* High and low temperatures */}
             <View style={styles.tempRow}>
-              <Text style={styles.highTemp}>{Math.round(day.day.maxtemp_f)}°</Text>
-              <Text style={styles.lowTemp}>{Math.round(day.day.mintemp_f)}°</Text>
+              <Text style={styles.highTemp}>
+                {day.temperatureMax !== null ? `${Math.round(day.temperatureMax)}°` : '--'}
+              </Text>
+              <Text style={styles.lowTemp}>
+                {day.temperatureMin !== null ? `${Math.round(day.temperatureMin)}°` : '--'}
+              </Text>
             </View>
+            
+            {/* Additional details: precipitation and wind */}
             <View style={styles.detailsRow}>
               <View style={styles.detail}>
                 <Text style={styles.detailLabel}>💧</Text>
-                <Text style={styles.detailValue}>{day.day.daily_chance_of_rain}%</Text>
+                <Text style={styles.detailValue}>
+                  {day.precipChance !== undefined ? `${day.precipChance}%` : '--'}
+                </Text>
               </View>
               <View style={styles.detail}>
                 <Text style={styles.detailLabel}>💨</Text>
-                <Text style={styles.detailValue}>{Math.round(day.day.maxwind_mph)}</Text>
+                <Text style={styles.detailValue}>
+                  {day.windSpeed !== undefined ? `${Math.round(day.windSpeed)}` : '--'}
+                </Text>
               </View>
             </View>
           </View>
@@ -92,12 +111,15 @@ const styles = StyleSheet.create({
     padding: 16,
     alignItems: 'center',
   },
-  dateText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 12,
-    textAlign: 'center',
+  dayText: {
+    fontSize: 16,
+    fontWeight: '700',
     color: '#333',
+  },
+  dateText: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: 12,
   },
   icon: {
     width: 60,
@@ -142,4 +164,3 @@ const styles = StyleSheet.create({
     color: '#666',
   },
 });
-

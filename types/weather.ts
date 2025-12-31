@@ -1,7 +1,25 @@
 /**
- * WeatherAPI.com response types
- * Based on https://www.weatherapi.com/docs/
+ * Weather Types
+ * 
+ * This file contains types for weather data from multiple sources:
+ * - WeatherAPI.com (legacy, being phased out)
+ * - IBM Weather Channel (7-day forecast)
  */
+
+// ============================================
+// Re-export 7-Day Forecast Types from service
+// ============================================
+export type {
+  SevenDayForecastData,
+  SevenDayForecastDay,
+  SevenDayForecastDaypart,
+  SevenDayForecastApiResponse,
+} from '@/services/sevenDayForecastService';
+
+// ============================================
+// WeatherAPI.com response types (legacy)
+// Based on https://www.weatherapi.com/docs/
+// ============================================
 
 export interface Location {
   name: string;

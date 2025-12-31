@@ -14,24 +14,29 @@ import { ForecastCards } from '@/components/weather/ForecastCards';
 /**
  * AI-Driven Weather Screen
  * Uses agent-decision-tree to dynamically choose layout and components
+ * 
+ * Now uses IBM Weather Channel API for weather data
  */
 export default function WeatherScreen() {
-  const { currentWeather, forecast, isLoading, error, refreshWeather } = useWeather();
+  const { currentConditions, sevenDayForecast, locationName, isLoading, error, refreshWeather } = useWeather();
   const { uiDecision, isDeciding, decideUI } = useAgent();
 
   // Trigger UI decision when weather data changes
   useEffect(() => {
-    if (currentWeather && forecast) {
+    if (currentConditions && sevenDayForecast) {
       const { width, height } = Dimensions.get('window');
-      const hour = new Date().getHours();
+      
+      // Parse hour from local time
+      const locationTime = new Date(currentConditions.validTimeLocal);
+      const hour = locationTime.getHours();
       
       decideUI({
         weather: {
-          temperature: currentWeather.current.temp_f,
-          condition: currentWeather.current.condition.text,
-          isDay: currentWeather.current.is_day === 1,
-          humidity: currentWeather.current.humidity,
-          windSpeed: currentWeather.current.wind_mph,
+          temperature: currentConditions.temperature,
+          condition: currentConditions.conditionText,
+          isDay: currentConditions.isDay,
+          humidity: currentConditions.humidity,
+          windSpeed: currentConditions.windSpeed,
         },
         time: {
           hour,
@@ -43,52 +48,99 @@ export default function WeatherScreen() {
           orientation: width > height ? 'landscape' : 'portrait',
         },
         forecast: {
-          days: forecast.forecast.forecastday.length,
+          days: sevenDayForecast.days.length,
         },
       });
     }
-  }, [currentWeather, forecast]);
+  }, [currentConditions, sevenDayForecast]);
 
   // Render weather component based on decision
   const renderWeatherComponent = () => {
-    if (!currentWeather || !uiDecision) return null;
+    if (!currentConditions || !uiDecision) return null;
 
-    const { current } = currentWeather;
-    const { location } = currentWeather;
+    // Adapt current conditions to the format weather cards expect
+    const adaptedCurrent = {
+      temp_f: currentConditions.temperature,
+      condition: {
+        text: currentConditions.conditionText,
+        icon: currentConditions.iconCode, // Pass icon code - utility will convert to URL
+        code: currentConditions.iconCode,
+      },
+      is_day: currentConditions.isDay ? 1 : 0,
+      humidity: currentConditions.humidity,
+      wind_mph: currentConditions.windSpeed,
+      feelslike_f: currentConditions.temperatureFeelsLike,
+      uv: currentConditions.uvIndex,
+      wind_dir: currentConditions.windDirectionCardinal,
+      pressure_in: currentConditions.pressure,
+      vis_miles: currentConditions.visibility,
+      temp_c: Math.round((currentConditions.temperature - 32) * 5 / 9),
+      feelslike_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
+      wind_kph: Math.round(currentConditions.windSpeed * 1.60934),
+      pressure_mb: Math.round(currentConditions.pressure * 33.8639),
+      vis_km: Math.round(currentConditions.visibility * 1.60934),
+      precip_in: currentConditions.precipitation1Hour ?? 0,
+      precip_mm: (currentConditions.precipitation1Hour ?? 0) * 25.4,
+      cloud: 0,
+      gust_mph: currentConditions.windGust ?? currentConditions.windSpeed,
+      gust_kph: (currentConditions.windGust ?? currentConditions.windSpeed) * 1.60934,
+      dewpoint_f: currentConditions.dewpoint,
+      dewpoint_c: Math.round((currentConditions.dewpoint - 32) * 5 / 9),
+      heatindex_f: currentConditions.temperatureFeelsLike,
+      heatindex_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
+      windchill_f: currentConditions.temperatureFeelsLike,
+      windchill_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
+      wind_degree: currentConditions.windDirection,
+      last_updated: currentConditions.validTimeLocal,
+      last_updated_epoch: Date.parse(currentConditions.validTimeLocal) / 1000,
+    };
+
+    // Parse location name into parts
+    const locationParts = locationName.split(',').map(s => s.trim());
+    const adaptedLocation = {
+      name: locationParts[0] || 'Unknown',
+      region: locationParts[1] || '',
+      country: locationParts[2] || '',
+      lat: 0,
+      lon: 0,
+      tz_id: '',
+      localtime_epoch: Date.parse(currentConditions.validTimeLocal) / 1000,
+      localtime: currentConditions.validTimeLocal,
+    };
 
     switch (uiDecision.weatherComponentType) {
       case 'compact':
-        return <WeatherCardCompact current={current} location={location} />;
+        return <WeatherCardCompact current={adaptedCurrent} location={adaptedLocation} />;
       case 'standard':
-        return <WeatherCardStandard current={current} location={location} />;
+        return <WeatherCardStandard current={adaptedCurrent} location={adaptedLocation} />;
       case 'detailed':
-        return <WeatherCardDetailed current={current} location={location} />;
+        return <WeatherCardDetailed current={adaptedCurrent} location={adaptedLocation} />;
       case 'minimal':
-        return <WeatherMinimal current={current} location={location} />;
+        return <WeatherMinimal current={adaptedCurrent} location={adaptedLocation} />;
       default:
-        return <WeatherCardStandard current={current} location={location} />;
+        return <WeatherCardStandard current={adaptedCurrent} location={adaptedLocation} />;
     }
   };
 
   // Render forecast component based on decision
   const renderForecastComponent = () => {
-    if (!forecast || !uiDecision) return null;
+    if (!sevenDayForecast || !uiDecision) return null;
 
-    const { forecastday } = forecast.forecast;
+    const { days } = sevenDayForecast;
 
     switch (uiDecision.forecastComponentType) {
       case 'horizontal':
-        return <ForecastHorizontal forecastDays={forecastday} />;
+        return <ForecastHorizontal forecastDays={days} />;
       case 'vertical':
-        return <ForecastVertical forecastDays={forecastday} />;
+        return <ForecastVertical forecastDays={days} />;
       case 'cards':
-        return <ForecastCards forecastDays={forecastday} />;
+        return <ForecastCards forecastDays={days} />;
       default:
-        return <ForecastVertical forecastDays={forecastday} />;
+        return <ForecastVertical forecastDays={days} />;
     }
   };
 
-  if (isLoading || !currentWeather || !forecast) {
+  if (isLoading || !currentConditions || !sevenDayForecast) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#007AFF" />
@@ -144,4 +196,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
-

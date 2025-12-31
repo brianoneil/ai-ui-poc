@@ -11,14 +11,18 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, Pressable, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 
 /**
  * AI-Driven Weather Screen
  * Uses agent-decision-tree to dynamically choose layout and components based on context
+ * 
+ * Now uses IBM Weather Channel API for weather data
  */
 export default function Index() {
-  const { currentWeather, forecast, isLoading, error, setLocation, refreshWeather } = useWeather();
+  const { currentConditions, sevenDayForecast, locationName, isLoading, error, setGeocode, refreshWeather } = useWeather();
   const { uiDecision, isDeciding, decideUI, generateWeatherSummary, selectWeatherTheme, generateWeatherSceneImage } = useAgent();
   const [searchQuery, setSearchQuery] = useState("");
   const [weatherSummary, setWeatherSummary] = useState<string>("");
@@ -29,63 +33,95 @@ export default function Index() {
   const [isLocationReady, setIsLocationReady] = useState(false);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
 
+  /**
+   * Get geocode and location name from device location
+   */
+  const getLocationFromDevice = async (): Promise<{ geocode: string; name: string } | null> => {
+    try {
+      // Request location permissions
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        console.log('🔴 Location permission denied');
+        return null;
+      }
+
+      // Get current position
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+
+      const { latitude, longitude } = location.coords;
+      const geocode = `${latitude},${longitude}`;
+
+      // Reverse geocode to get city name
+      const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
+
+      if (addresses && addresses.length > 0) {
+        const address = addresses[0];
+        const cityName = address.city || address.subregion || address.region || 'Current Location';
+        const region = address.region || '';
+        const country = address.country || '';
+        
+        // Build full location name
+        const fullName = [cityName, region, country].filter(Boolean).join(', ');
+        
+        console.log('🟢 Location detected:', fullName, 'Geocode:', geocode);
+        return { geocode, name: fullName };
+      }
+
+      // Fallback if no address found
+      return { geocode, name: 'Current Location' };
+    } catch (error) {
+      console.error('🔴 Error getting location:', error);
+      return null;
+    }
+  };
+
+  /**
+   * Search for a location by city name using geocoding
+   */
+  const geocodeSearchQuery = async (query: string): Promise<{ geocode: string; name: string } | null> => {
+    try {
+      const results = await Location.geocodeAsync(query);
+      if (results && results.length > 0) {
+        const { latitude, longitude } = results[0];
+        const geocode = `${latitude},${longitude}`;
+        
+        // Reverse geocode to get proper location name
+        const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
+        if (addresses && addresses.length > 0) {
+          const address = addresses[0];
+          const cityName = address.city || address.subregion || address.region || query;
+          const region = address.region || '';
+          const country = address.country || '';
+          const fullName = [cityName, region, country].filter(Boolean).join(', ');
+          return { geocode, name: fullName };
+        }
+        return { geocode, name: query };
+      }
+      return null;
+    } catch (error) {
+      console.error('🔴 Geocoding error:', error);
+      return null;
+    }
+  };
+
   // Automatically get user's current location on app start
   useEffect(() => {
     if (!hasRequestedInitialLocation) {
       setHasRequestedInitialLocation(true);
 
       const getInitialLocation = async () => {
-        try {
-          // Request location permissions
-          const { status } = await Location.requestForegroundPermissionsAsync();
-
-          if (status !== 'granted') {
-            console.log('🔴 Location permission denied, using default location');
-            // Fall back to default location
-            console.log('🔴 Setting location to: San Francisco');
-            setLocation('San Francisco');
-            setSearchQuery('San Francisco');
-            setIsLocationReady(true);
-            return;
-          }
-
-          // Get current position
-          const location = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-
-          const { latitude, longitude } = location.coords;
-
-          // Reverse geocode to get city name
-          const addresses = await Location.reverseGeocodeAsync({
-            latitude,
-            longitude,
-          });
-
-          if (addresses && addresses.length > 0) {
-            const address = addresses[0];
-            const cityName = address.city || address.subregion || address.region || 'Current Location';
-
-            console.log('🟢 Initial location detected:', cityName);
-            console.log('🟢 Setting location to:', cityName);
-
-            // Set location using city name
-            setLocation(cityName);
-            setSearchQuery(cityName);
-            setIsLocationReady(true);
-          } else {
-            // Couldn't get city name, fall back to default
-            console.log('🔴 Could not determine city name, using default location');
-            console.log('🔴 Setting location to: San Francisco');
-            setLocation('San Francisco');
-            setSearchQuery('San Francisco');
-            setIsLocationReady(true);
-          }
-        } catch (error) {
-          console.error('🔴 Error getting initial location:', error);
-          // Fall back to default location
-          console.log('🔴 Setting location to: San Francisco');
-          setLocation('San Francisco');
+        const location = await getLocationFromDevice();
+        
+        if (location) {
+          setGeocode(location.geocode, location.name);
+          setSearchQuery(location.name.split(',')[0]); // Just city name in search
+          setIsLocationReady(true);
+        } else {
+          // Fall back to San Francisco
+          console.log('🔴 Using default location: San Francisco');
+          setGeocode('37.7749,-122.4194', 'San Francisco, CA, United States');
           setSearchQuery('San Francisco');
           setIsLocationReady(true);
         }
@@ -96,24 +132,23 @@ export default function Index() {
   }, [hasRequestedInitialLocation]);
 
   // Trigger UI decision, generate summary, and select theme when weather data changes
-  // BUT only after we've attempted to get the user's location first
   useEffect(() => {
-    console.log('🔵 Generation useEffect triggered. currentWeather:', !!currentWeather, 'forecast:', !!forecast, 'isLocationReady:', isLocationReady);
+    console.log('🔵 Generation useEffect triggered. currentConditions:', !!currentConditions, 'sevenDayForecast:', !!sevenDayForecast, 'isLocationReady:', isLocationReady);
 
-    if (currentWeather && forecast && isLocationReady) {
+    if (currentConditions && sevenDayForecast && isLocationReady) {
       const { width, height } = Dimensions.get('window');
 
-      // Use the location's local time, not the user's local time
-      const locationTime = new Date(currentWeather.location.localtime);
+      // Parse local time from conditions
+      const locationTime = new Date(currentConditions.validTimeLocal);
       const hour = locationTime.getHours();
-      const isDay = currentWeather.current.is_day === 1;
+      const isDay = currentConditions.isDay;
 
       const weatherData = {
-        temperature: currentWeather.current.temp_f,
-        condition: currentWeather.current.condition.text,
+        temperature: currentConditions.temperature,
+        condition: currentConditions.conditionText,
         isDay,
-        humidity: currentWeather.current.humidity,
-        windSpeed: currentWeather.current.wind_mph,
+        humidity: currentConditions.humidity,
+        windSpeed: currentConditions.windSpeed,
       };
 
       // Decide UI layout
@@ -129,19 +164,18 @@ export default function Index() {
           orientation: width > height ? 'landscape' : 'portrait',
         },
         forecast: {
-          days: forecast.forecast.forecastday.length,
+          days: sevenDayForecast.days.length,
         },
       });
 
       // Determine specific time of day for better image generation
-      // Use hour as primary indicator, isDay as secondary
       let timeOfDay: string;
       if (hour >= 20 || hour < 4) {
         timeOfDay = 'night';
       } else if (hour >= 4 && hour < 6) {
-        timeOfDay = 'dawn'; // Early morning before/during sunrise
+        timeOfDay = 'dawn';
       } else if (hour >= 6 && hour < 7) {
-        timeOfDay = 'sunrise'; // Golden hour morning
+        timeOfDay = 'sunrise';
       } else if (hour >= 7 && hour < 11) {
         timeOfDay = 'morning';
       } else if (hour >= 11 && hour < 14) {
@@ -149,27 +183,24 @@ export default function Index() {
       } else if (hour >= 14 && hour < 17) {
         timeOfDay = 'afternoon';
       } else if (hour >= 17 && hour < 19) {
-        timeOfDay = 'sunset'; // Golden hour evening / dusk
+        timeOfDay = 'sunset';
       } else {
-        timeOfDay = 'evening'; // 19-20 (7-8 PM)
+        timeOfDay = 'evening';
       }
 
-      // Create fully qualified location string
-      const fullLocation = `${currentWeather.location.name}, ${currentWeather.location.region}, ${currentWeather.location.country}`;
-
       console.log('=== GENERATION DEBUG ===');
-      console.log('Full location:', fullLocation);
+      console.log('Location name:', locationName);
       console.log('Time of day:', timeOfDay);
       console.log('Hour:', hour);
       console.log('Is day:', isDay);
-      console.log('Local time:', currentWeather.location.localtime);
-      console.log('🎨 Starting image generation for:', fullLocation);
+      console.log('Valid time:', currentConditions.validTimeLocal);
+      console.log('🎨 Starting image generation for:', locationName);
 
       // Generate weather summary
       generateWeatherSummary({
         ...weatherData,
-        feelsLike: currentWeather.current.feelslike_f,
-        location: fullLocation,
+        feelsLike: currentConditions.temperatureFeelsLike,
+        location: locationName,
         timeOfDay,
       }).then(setWeatherSummary);
 
@@ -180,7 +211,7 @@ export default function Index() {
       setIsGeneratingImage(true);
       generateWeatherSceneImage({
         ...weatherData,
-        location: fullLocation,
+        location: locationName,
         timeOfDay,
       }).then((image) => {
         setSceneImage(image);
@@ -190,85 +221,106 @@ export default function Index() {
         setIsGeneratingImage(false);
       });
     }
-  }, [currentWeather, forecast, isLocationReady]);
+  }, [currentConditions, sevenDayForecast, isLocationReady, locationName]);
 
-  const handleSearch = () => {
-    if (searchQuery.trim()) {
-      // Clear the scene image and summary immediately to avoid confusion while regenerating
-      setSceneImage(null);
-      setIsGeneratingImage(true);
-      setWeatherSummary(""); // Clear old summary
-      setLocation(searchQuery.trim());
+  const handleSearch = async () => {
+    const query = searchQuery.trim();
+    if (!query) return;
+
+    // Clear the scene image and summary immediately
+    setSceneImage(null);
+    setIsGeneratingImage(true);
+    setWeatherSummary("");
+
+    // Geocode the search query
+    const location = await geocodeSearchQuery(query);
+    if (location) {
+      setGeocode(location.geocode, location.name);
+      setSearchQuery(location.name.split(',')[0]); // Update search to show city
+    } else {
+      Alert.alert('Location Not Found', `Could not find "${query}". Please try a different search.`);
+      setIsGeneratingImage(false);
     }
   };
 
   const handleUseCurrentLocation = async () => {
-    try {
-      // Request location permissions
-      const { status } = await Location.requestForegroundPermissionsAsync();
+    // Clear the scene image and summary immediately
+    setSceneImage(null);
+    setIsGeneratingImage(true);
+    setWeatherSummary("");
 
-      if (status !== 'granted') {
-        Alert.alert(
-          'Permission Denied',
-          'Location permission is required to get weather for your current location.',
-          [{ text: 'OK' }]
-        );
-        return;
-      }
-
-      // Get current position
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-
-      const { latitude, longitude } = location.coords;
-
-      // Reverse geocode to get city name
-      const addresses = await Location.reverseGeocodeAsync({
-        latitude,
-        longitude,
-      });
-
-      if (addresses && addresses.length > 0) {
-        const address = addresses[0];
-        // Build city name from address components
-        const cityName = address.city || address.subregion || address.region || 'Current Location';
-
-        console.log('📍 Reverse geocoded location:', address);
-        console.log('📍 Using city name:', cityName);
-
-        // Clear the scene image and summary immediately
-        console.log('📍 Clearing old image and summary');
-        setSceneImage(null);
-        setIsGeneratingImage(true);
-        setWeatherSummary(""); // Clear old summary
-
-        // Set location using city name
-        console.log('📍 Calling setLocation with:', cityName);
-        setLocation(cityName);
-        setSearchQuery(cityName);
-        console.log('📍 Location button handler complete');
-      } else {
-        throw new Error('Could not determine city name from coordinates');
-      }
-    } catch (error) {
-      console.error('Error getting location:', error);
+    const location = await getLocationFromDevice();
+    if (location) {
+      setGeocode(location.geocode, location.name);
+      setSearchQuery(location.name.split(',')[0]);
+    } else {
       Alert.alert(
         'Location Error',
         'Failed to get your current location. Please try again or enter a city name manually.',
         [{ text: 'OK' }]
       );
+      setIsGeneratingImage(false);
     }
   };
 
   // Render themed weather component
   const renderWeatherComponent = (overlay = false) => {
-    if (!currentWeather) return null;
+    if (!currentConditions) return null;
 
     const theme = weatherThemes[selectedTheme];
-    const { current, location } = currentWeather;
 
-    return <ThemedWeatherCard current={current} location={location} theme={theme} overlay={overlay} />;
+    // Adapt current conditions to the format ThemedWeatherCard expects
+    const adaptedCurrent = {
+      temp_f: currentConditions.temperature,
+      condition: {
+        text: currentConditions.conditionText,
+        icon: currentConditions.iconCode, // Pass icon code - utility will convert to URL
+        code: currentConditions.iconCode,
+      },
+      is_day: currentConditions.isDay ? 1 : 0,
+      humidity: currentConditions.humidity,
+      wind_mph: currentConditions.windSpeed,
+      feelslike_f: currentConditions.temperatureFeelsLike,
+      uv: currentConditions.uvIndex,
+      wind_dir: currentConditions.windDirectionCardinal,
+      pressure_in: currentConditions.pressure,
+      vis_miles: currentConditions.visibility,
+      // Additional fields that might be used
+      temp_c: Math.round((currentConditions.temperature - 32) * 5 / 9),
+      feelslike_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
+      wind_kph: Math.round(currentConditions.windSpeed * 1.60934),
+      pressure_mb: Math.round(currentConditions.pressure * 33.8639),
+      vis_km: Math.round(currentConditions.visibility * 1.60934),
+      precip_in: currentConditions.precipitation1Hour ?? 0,
+      precip_mm: (currentConditions.precipitation1Hour ?? 0) * 25.4,
+      cloud: 0, // Not available in IBM response
+      gust_mph: currentConditions.windGust ?? currentConditions.windSpeed,
+      gust_kph: (currentConditions.windGust ?? currentConditions.windSpeed) * 1.60934,
+      dewpoint_f: currentConditions.dewpoint,
+      dewpoint_c: Math.round((currentConditions.dewpoint - 32) * 5 / 9),
+      heatindex_f: currentConditions.temperatureFeelsLike,
+      heatindex_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
+      windchill_f: currentConditions.temperatureFeelsLike,
+      windchill_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
+      wind_degree: currentConditions.windDirection,
+      last_updated: currentConditions.validTimeLocal,
+      last_updated_epoch: Date.parse(currentConditions.validTimeLocal) / 1000,
+    };
+
+    // Parse location name into parts
+    const locationParts = locationName.split(',').map(s => s.trim());
+    const adaptedLocation = {
+      name: locationParts[0] || 'Unknown',
+      region: locationParts[1] || '',
+      country: locationParts[2] || '',
+      lat: 0, // We don't have this in context
+      lon: 0,
+      tz_id: '',
+      localtime_epoch: Date.parse(currentConditions.validTimeLocal) / 1000,
+      localtime: currentConditions.validTimeLocal,
+    };
+
+    return <ThemedWeatherCard current={adaptedCurrent} location={adaptedLocation} theme={theme} overlay={overlay} />;
   };
 
   // Render AI-generated weather summary
@@ -318,7 +370,7 @@ export default function Index() {
     );
   }
 
-  if (isLoading && !currentWeather) {
+  if (isLoading && !currentConditions) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#007AFF" />
@@ -327,7 +379,7 @@ export default function Index() {
     );
   }
 
-  if (!currentWeather || !forecast) {
+  if (!currentConditions || !sevenDayForecast) {
     return (
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#007AFF" />
@@ -401,6 +453,14 @@ export default function Index() {
       />
       </SafeAreaView>
 
+      {/* Floating action button - Create Infographic */}
+      <Pressable
+        style={styles.fab}
+        onPress={() => router.push('/infographic')}
+      >
+        <Ionicons name="image-outline" size={24} color="#fff" />
+      </Pressable>
+
       {/* Image settings sheet */}
       <ImageSettingsSheet
         visible={isSettingsVisible}
@@ -465,5 +525,21 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  fab: {
+    position: 'absolute',
+    bottom: 100,
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#007AFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
   },
 });
