@@ -346,12 +346,60 @@ export async function generateImage(prompt: string, customImageUri?: string, art
 }
 
 /**
+ * Current conditions data for scene generation
+ */
+export interface CurrentConditionsForScene {
+  temperature: number;
+  temperatureFeelsLike: number;
+  condition: string;
+  humidity: number;
+  windSpeed: number;
+  windDirectionCardinal: string;
+  uvIndex: number;
+  visibility: number;
+  dewpoint?: number;
+  pressure?: number;
+  precipitation24Hour?: number;
+}
+
+/**
+ * Overlay style options for weather data display
+ */
+export type OverlayStyle = 
+  | 'glassmorphic'   // Frosted glass panels with blur
+  | 'minimal'        // Clean, minimal text overlay
+  | 'broadcast'      // TV weather broadcast style
+  | 'retro'          // Vintage/retro weather display
+  | 'neon'           // Glowing neon signs
+  | 'nature'         // Organic, nature-integrated display
+  | 'digital'        // Modern digital dashboard
+  | 'elegant';       // Sophisticated, editorial style
+
+export const OVERLAY_STYLE_NAMES: Record<OverlayStyle, string> = {
+  glassmorphic: 'Glass Panel 🪟',
+  minimal: 'Minimal ✨',
+  broadcast: 'TV Broadcast 📺',
+  retro: 'Retro 📻',
+  neon: 'Neon Glow 💡',
+  nature: 'Nature 🌿',
+  digital: 'Digital 💻',
+  elegant: 'Elegant 🎩',
+};
+
+const OVERLAY_STYLE_PROMPTS: Record<OverlayStyle, string> = {
+  glassmorphic: `Use a frosted glass/glassmorphic UI panel with subtle blur effect, soft shadows, and semi-transparent background. White or light text with subtle glow for readability. Modern iOS/macOS style aesthetics. Position the panel in a corner or along an edge.`,
+  minimal: `Use clean, minimal white text with subtle drop shadow for contrast. No background panel - just floating typography. Modern sans-serif font. Position text in an uncluttered area of the scene.`,
+  broadcast: `Style like a professional TV weather broadcast with a lower-third graphics bar. Include a semi-transparent gradient banner, bold readable fonts, and weather icons. Professional news broadcast aesthetic.`,
+  retro: `Use vintage/retro styling like a 1950s-60s weather display. Rounded rectangles, warm colors, classic typography, maybe a wood-grain or brushed metal texture. Old-school thermometer or dial aesthetics.`,
+  neon: `Display the data as glowing neon signs integrated into the urban environment. Bright colors (cyan, magenta, orange) with realistic neon glow effects. Signs mounted on buildings or floating in the scene.`,
+  nature: `Integrate the weather data organically into natural elements - carved into wood, formed by clouds, written in leaves, or appearing as natural phenomena. Earthy, organic aesthetic that blends with nature.`,
+  digital: `Modern digital dashboard aesthetic with dark backgrounds, vibrant accent colors, clean data visualization. Think smart home display or modern weather app UI. Grid-based layout with icons and numbers.`,
+  elegant: `Sophisticated, editorial magazine style. Refined typography, generous whitespace, subtle color palette. Think luxury brand aesthetics - understated but premium. Serif or elegant sans-serif fonts.`,
+};
+
+/**
  * Generate a weather scene image based on location, time, and conditions
- * @param location - City/location name
- * @param condition - Weather condition (e.g., "sunny", "rainy")
- * @param timeOfDay - Time of day (e.g., "morning", "afternoon", "evening")
- * @param temperature - Temperature in Fahrenheit
- * @param isDay - Whether it's daytime
+ * @param params - Weather scene generation parameters
  * @returns Generated image data
  */
 export async function generateWeatherScene(params: {
@@ -360,18 +408,82 @@ export async function generateWeatherScene(params: {
   timeOfDay: string;
   temperature: number;
   isDay: boolean;
+  customImageUri?: string;
+  showConditions?: boolean;
+  currentConditions?: CurrentConditionsForScene;
+  overlayStyle?: OverlayStyle;
 }): Promise<ImageGenerationResult> {
-  const { location, condition, timeOfDay, temperature, isDay } = params;
+  const { 
+    location, 
+    condition, 
+    timeOfDay, 
+    temperature, 
+    isDay,
+    customImageUri,
+    showConditions = false,
+    currentConditions,
+    overlayStyle = 'glassmorphic',
+  } = params;
+
+  // Build current conditions overlay section if enabled
+  let conditionsSection = '';
+  if (showConditions && currentConditions) {
+    const overlayPrompt = OVERLAY_STYLE_PROMPTS[overlayStyle];
+    
+    conditionsSection = `
+
+WEATHER DATA OVERLAY (CRITICAL - MUST BE READABLE):
+Add a stylish, READABLE weather data overlay to the image. The overlay must be clearly legible while complementing the scene.
+
+OVERLAY STYLE: ${OVERLAY_STYLE_NAMES[overlayStyle].replace(/[^\w\s]/g, '')}
+${overlayPrompt}
+
+DATA TO DISPLAY (use appropriate weather icons):
+• ${Math.round(currentConditions.temperature)}°F (Feels ${Math.round(currentConditions.temperatureFeelsLike)}°F)
+• ${currentConditions.condition}
+• Humidity: ${currentConditions.humidity}%
+• Wind: ${currentConditions.windSpeed} mph ${currentConditions.windDirectionCardinal}
+• UV Index: ${currentConditions.uvIndex}
+${currentConditions.precipitation24Hour ? `• Rain: ${currentConditions.precipitation24Hour}"` : ''}
+
+OVERLAY REQUIREMENTS:
+1. Text MUST be sharp, clear, and easily readable
+2. Use appropriate contrast (light text on dark, or dark text on light with background)
+3. Include simple weather icons next to each data point
+4. Position overlay to not obstruct the main focal point of the scene
+5. Keep the overlay compact but not cramped
+6. Location name "${location}" should be prominent in the overlay`;
+  }
 
   // Build a detailed prompt for the image generation
-  const prompt = `Create a beautiful, atmospheric photograph of ${location} during ${timeOfDay}. 
+  const prompt = `Create a beautiful, atmospheric scene of ${location} during ${timeOfDay}. 
 The weather is ${condition}, temperature is ${temperature}°F. 
 ${isDay ? 'Daylight scene' : 'Night scene'} with ${condition} conditions.
 Style: Cinematic, high quality, professional photography, realistic lighting, atmospheric.
 Show the city skyline or iconic landmarks if recognizable.
-Capture the mood and feeling of the weather conditions.
-No text, no watermarks, just the beautiful scene.`;
+Capture the mood and feeling of the weather conditions.${conditionsSection}
 
-  return generateImage(prompt);
+BRAND ASSET INTEGRATION (CRITICAL - if source image provided):
+When a brand/sponsor image is provided, you MUST include it in the generated scene following these rules:
+
+PRESERVATION REQUIREMENTS:
+1. Use the brand asset EXACTLY as it appears - same logos, same text, same imagery
+2. DO NOT modify, alter, or reimagine any logos, brand names, or text content
+3. All words, letters, and symbols must be reproduced CHARACTER-FOR-CHARACTER
+4. Maintain the original proportions and relationships between elements
+
+ART STYLE APPLICATION:
+- Render the brand asset in the SELECTED ART STYLE (realistic, cartoon, watercolor, etc.)
+- The artistic rendering should match the rest of the scene
+- Example: If cartoon style is selected, the brand asset should look like a cartoon version but with EXACT same logos/text
+
+PLACEMENT:
+- Position the brand asset prominently but naturally within the scene
+- Integrate it as a cohesive part of the composition (on a billboard, sign, building, etc.)
+- Include the brand asset ONLY ONCE - do not repeat it
+
+No watermarks, just the beautiful scene with integrated branding.`;
+
+  return generateImage(prompt, customImageUri);
 }
 

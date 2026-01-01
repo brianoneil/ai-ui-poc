@@ -166,21 +166,25 @@ CRITICAL REQUIREMENTS:
 8. Text must be legible and properly sized for mobile viewing
 9. Use appropriate weather-related colors (blues for rain, yellows for sun, etc.)
 
-SOURCE IMAGE INTEGRATION (CRITICAL):
-- If a source/sponsor image is provided, integrate its elements ONCE as an INTEGRAL part of the infographic design
-- DO NOT repeat the source image elements for each day - they should appear ONE TIME only in the composition
-- Weave the source elements into the overall infographic layout as key visual features
-- The source elements should be part of the design language - characters, objects, or features that are incorporated into the header, center focal point, or as part of the overall scene
-- Make them feel like they belong in the infographic, not like a separate layer or repeated decoration
-- Example: If source has characters/objects, show them once engaging with or observing the weather data
-- The elements should enhance and complement the data presentation, integrated naturally into the visual hierarchy
+BRAND ASSET INTEGRATION (CRITICAL - if source image provided):
+When a brand/sponsor image is provided, include it in the infographic following these rules:
 
-TEXT AND LOGO PRESERVATION (ABSOLUTELY CRITICAL):
-- ANY logos, brand names, text, or words in the source image MUST be reproduced EXACTLY as they appear
-- DO NOT modify, stylize, or change any text - it must match the original perfectly
-- Logos must maintain their exact appearance, colors, fonts, and proportions
-- If there is company branding or text in the source image, preserve it character-for-character
-- This is non-negotiable for brand consistency and legal requirements
+PRESERVATION REQUIREMENTS:
+- Use the brand asset EXACTLY as it appears - same logos, same text, same imagery
+- DO NOT modify, alter, or reimagine any logos, brand names, or text content  
+- All words, letters, and symbols must be reproduced CHARACTER-FOR-CHARACTER
+- Maintain the original proportions and relationships between elements
+
+ART STYLE APPLICATION:
+- Render the brand asset in the SELECTED ART STYLE to match the infographic
+- The artistic rendering should be consistent with the overall design aesthetic
+- Example: If cartoon style, the brand should look like a cartoon but with EXACT same logos/text
+
+PLACEMENT:
+- Integrate the brand asset ONCE as an integral part of the infographic design
+- DO NOT repeat the brand elements for each day - appear ONE TIME only
+- Position in the header, center focal point, or footer as a key visual feature
+- Make it feel like a natural part of the infographic, not a separate layer
 
 Generate this as a polished, professional infographic that someone would want to share.
 `.trim();
@@ -292,22 +296,26 @@ CRITICAL REQUIREMENTS:
 9. NO watermarks or stock photo marks
 10. This should look like a premium, shareable social media graphic
 
-SOURCE IMAGE INTEGRATION (CRITICAL):
-- If a source/sponsor image is provided, integrate its elements ONCE as an INTEGRAL part of the flowing infographic narrative
-- DO NOT repeat the source image elements for each day - they should appear ONE TIME only in the composition
-- Weave the source elements into the flow as key visual anchors or focal points
-- The source elements should be part of the storytelling - characters, objects, or features that interact with or observe the weather journey
-- Make them feel like they're experiencing the weather story alongside the viewer
-- Example: If source has characters/objects, position them once in the composition (header, center, or footer) where they relate to the overall weather narrative
-- The elements should feel natural and integrated into the visual flow, not duplicated across each day's section
-- Think of them as protagonists in the weather story - present once, not repeated
+BRAND ASSET INTEGRATION (CRITICAL - if source image provided):
+When a brand/sponsor image is provided, include it in the flowing infographic following these rules:
 
-TEXT AND LOGO PRESERVATION (ABSOLUTELY CRITICAL):
-- ANY logos, brand names, text, or words in the source image MUST be reproduced EXACTLY as they appear
-- DO NOT modify, stylize, or change any text - it must match the original perfectly
-- Logos must maintain their exact appearance, colors, fonts, and proportions
-- If there is company branding or text in the source image, preserve it character-for-character
-- This is non-negotiable for brand consistency and legal requirements
+PRESERVATION REQUIREMENTS:
+- Use the brand asset EXACTLY as it appears - same logos, same text, same imagery
+- DO NOT modify, alter, or reimagine any logos, brand names, or text content
+- All words, letters, and symbols must be reproduced CHARACTER-FOR-CHARACTER
+- Maintain the original proportions and relationships between elements
+
+ART STYLE APPLICATION:
+- Render the brand asset in the SELECTED ART STYLE to match the infographic
+- The artistic rendering should be consistent with the overall design aesthetic
+- Example: If cartoon style, the brand should look like a cartoon but with EXACT same logos/text
+
+PLACEMENT:
+- Integrate the brand asset ONCE as part of the flowing narrative
+- DO NOT repeat the brand elements for each day - appear ONE TIME only
+- Position as a visual anchor (header, center focal point, or footer)
+- Think of the brand as a protagonist in the weather story - present once, not repeated
+- Make it feel natural within the visual flow, not like a separate layer
 
 Generate a visually stunning, flowing weather story infographic.
 `.trim();

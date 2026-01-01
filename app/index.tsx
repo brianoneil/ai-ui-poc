@@ -1,545 +1,523 @@
-import { WeatherScreenLayout } from '@/components/layouts/WeatherScreenLayout';
-import { CollapsibleSearch } from '@/components/weather/CollapsibleSearch';
-import { ImageSettingsSheet } from '@/components/weather/ImageSettingsSheet';
-import { ThemedWeatherCard } from '@/components/weather/ThemedWeatherCard';
-import { WeatherSceneImage } from '@/components/weather/WeatherSceneImage';
-import { WeatherThemeName, weatherThemes } from '@/constants/weatherThemes';
-import { useAgent } from "@/hooks/useAgent";
-import { useWeather } from "@/hooks/useWeather";
-import { ImageGenerationResult } from '@/services/geminiImageService';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as Location from 'expo-location';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Dimensions, Pressable, SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-
 /**
- * AI-Driven Weather Screen
- * Uses agent-decision-tree to dynamically choose layout and components based on context
+ * Asset Generation Screen
  * 
- * Now uses IBM Weather Channel API for weather data
+ * Main screen for generating weather assets (scenes, summaries, infographics).
+ * Features a carousel layout to switch between asset types.
  */
+
+import {
+  LocationPicker,
+  AssetTypeIndicator,
+  AssetPreview,
+  WeatherSceneConfig,
+  WeatherSummaryConfig,
+  InfographicConfig,
+  ASSET_TYPES,
+} from '@/components/generation';
+import type { AssetType, InfographicConfigState, WeatherSceneConfigState } from '@/components/generation';
+import { useWeather } from '@/hooks/useWeather';
+import { generateWeatherScene, setImageStyle, setHolidayTheme, CurrentConditionsForScene } from '@/services/geminiImageService';
+import { generateWeatherSummary, SummaryStyle } from '@/services/weatherSummaryService';
+import { generateWeatherInfographic } from '@/services/infographicImageService';
+import { getPrimaryLandmark } from '@/utils/landmarkSuggestions';
+import { useRef, useState, useCallback, useEffect } from 'react';
+import {
+  ActionSheetIOS,
+  Alert,
+  Dimensions,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Location from 'expo-location';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
 export default function Index() {
-  const { currentConditions, sevenDayForecast, locationName, isLoading, error, setGeocode, refreshWeather } = useWeather();
-  const { uiDecision, isDeciding, decideUI, generateWeatherSummary, selectWeatherTheme, generateWeatherSceneImage } = useAgent();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [weatherSummary, setWeatherSummary] = useState<string>("");
-  const [selectedTheme, setSelectedTheme] = useState<WeatherThemeName>('partlyCloudy');
-  const [sceneImage, setSceneImage] = useState<ImageGenerationResult | null>(null);
-  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
-  const [hasRequestedInitialLocation, setHasRequestedInitialLocation] = useState(false);
-  const [isLocationReady, setIsLocationReady] = useState(false);
-  const [isSettingsVisible, setIsSettingsVisible] = useState(false);
+  const { 
+    currentConditions, 
+    sevenDayForecast, 
+    locationName, 
+    geocode,
+    setGeocode,
+    isLoading: isWeatherLoading,
+  } = useWeather();
 
-  /**
-   * Get geocode and location name from device location
-   */
-  const getLocationFromDevice = async (): Promise<{ geocode: string; name: string } | null> => {
-    try {
-      // Request location permissions
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        console.log('🔴 Location permission denied');
-        return null;
-      }
+  // Carousel state
+  const scrollViewRef = useRef<ScrollView>(null);
+  const [currentAssetType, setCurrentAssetType] = useState<AssetType>('scene');
+  const [currentPageIndex, setCurrentPageIndex] = useState(0);
 
-      // Get current position
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+  // Generation state
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatedScene, setGeneratedScene] = useState<{ imageData: string; mimeType: string } | null>(null);
+  const [generatedSummary, setGeneratedSummary] = useState<string | null>(null);
+  const [generatedInfographic, setGeneratedInfographic] = useState<{ imageData: string; mimeType: string } | null>(null);
 
-      const { latitude, longitude } = location.coords;
-      const geocode = `${latitude},${longitude}`;
+  // Weather Scene config state
+  const [sceneConfig, setSceneConfig] = useState<WeatherSceneConfigState>({
+    artStyle: 'realistic',
+    holidayTheme: 'none',
+    useBranding: false,
+    useDefaultBranding: false,
+    customImageUri: null,
+    showConditions: true,
+    overlayStyle: 'glassmorphic',
+  });
 
-      // Reverse geocode to get city name
-      const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
+  // Weather Summary config state
+  const [summaryStyle, setSummaryStyle] = useState<SummaryStyle>('casual');
 
-      if (addresses && addresses.length > 0) {
-        const address = addresses[0];
-        const cityName = address.city || address.subregion || address.region || 'Current Location';
-        const region = address.region || '';
-        const country = address.country || '';
-        
-        // Build full location name
-        const fullName = [cityName, region, country].filter(Boolean).join(', ');
-        
-        console.log('🟢 Location detected:', fullName, 'Geocode:', geocode);
-        return { geocode, name: fullName };
-      }
+  // Infographic config state
+  const [infographicConfig, setInfographicConfig] = useState<InfographicConfigState>({
+    infographicType: 'dayFlow',
+    layoutStyle: 'modern',
+    artStyle: 'realistic',
+    useBranding: false,
+    useDefaultBranding: false,
+    customImageUri: null,
+    brandName: '',
+    tagline: '',
+    showLandmark: true,
+  });
 
-      // Fallback if no address found
-      return { geocode, name: 'Current Location' };
-    } catch (error) {
-      console.error('🔴 Error getting location:', error);
-      return null;
-    }
-  };
-
-  /**
-   * Search for a location by city name using geocoding
-   */
-  const geocodeSearchQuery = async (query: string): Promise<{ geocode: string; name: string } | null> => {
-    try {
-      const results = await Location.geocodeAsync(query);
-      if (results && results.length > 0) {
-        const { latitude, longitude } = results[0];
-        const geocode = `${latitude},${longitude}`;
-        
-        // Reverse geocode to get proper location name
-        const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
-        if (addresses && addresses.length > 0) {
-          const address = addresses[0];
-          const cityName = address.city || address.subregion || address.region || query;
-          const region = address.region || '';
-          const country = address.country || '';
-          const fullName = [cityName, region, country].filter(Boolean).join(', ');
-          return { geocode, name: fullName };
-        }
-        return { geocode, name: query };
-      }
-      return null;
-    } catch (error) {
-      console.error('🔴 Geocoding error:', error);
-      return null;
-    }
-  };
-
-  // Automatically get user's current location on app start
+  // Initialize with current location on mount
   useEffect(() => {
-    if (!hasRequestedInitialLocation) {
-      setHasRequestedInitialLocation(true);
-
-      const getInitialLocation = async () => {
-        const location = await getLocationFromDevice();
-        
-        if (location) {
-          setGeocode(location.geocode, location.name);
-          setSearchQuery(location.name.split(',')[0]); // Just city name in search
-          setIsLocationReady(true);
-        } else {
-          // Fall back to San Francisco
-          console.log('🔴 Using default location: San Francisco');
-          setGeocode('37.7749,-122.4194', 'San Francisco, CA, United States');
-          setSearchQuery('San Francisco');
-          setIsLocationReady(true);
+    const initLocation = async () => {
+      if (!geocode) {
+        try {
+          const { status } = await Location.requestForegroundPermissionsAsync();
+          if (status === 'granted') {
+            const location = await Location.getCurrentPositionAsync({});
+            const { latitude, longitude } = location.coords;
+            
+            const reverseGeocode = await Location.reverseGeocodeAsync({ latitude, longitude });
+            let name = 'Current Location';
+            if (reverseGeocode.length > 0) {
+              const place = reverseGeocode[0];
+              name = `${place.city || place.name || 'Unknown'}${place.region ? `, ${place.region}` : ''}`;
+            }
+            
+            setGeocode(`${latitude},${longitude}`, name);
+          }
+        } catch (error) {
+          console.error('Error getting initial location:', error);
         }
-      };
+      }
+    };
+    initLocation();
+  }, [geocode, setGeocode]);
 
-      getInitialLocation();
+  // Handle carousel scroll
+  const handleScroll = useCallback((event: any) => {
+    const offsetX = event.nativeEvent.contentOffset.x;
+    const pageIndex = Math.round(offsetX / SCREEN_WIDTH);
+    if (pageIndex !== currentPageIndex) {
+      setCurrentPageIndex(pageIndex);
+      setCurrentAssetType(ASSET_TYPES[pageIndex].id);
     }
-  }, [hasRequestedInitialLocation]);
+  }, [currentPageIndex]);
 
-  // Trigger UI decision, generate summary, and select theme when weather data changes
-  useEffect(() => {
-    console.log('🔵 Generation useEffect triggered. currentConditions:', !!currentConditions, 'sevenDayForecast:', !!sevenDayForecast, 'isLocationReady:', isLocationReady);
+  // Handle indicator tap to jump to page
+  const handleTypeChange = useCallback((type: AssetType) => {
+    const index = ASSET_TYPES.findIndex(t => t.id === type);
+    if (index !== -1) {
+      scrollViewRef.current?.scrollTo({ x: index * SCREEN_WIDTH, animated: true });
+      setCurrentAssetType(type);
+      setCurrentPageIndex(index);
+    }
+  }, []);
 
-    if (currentConditions && sevenDayForecast && isLocationReady) {
-      const { width, height } = Dimensions.get('window');
+  // Handle location change
+  const handleLocationChange = useCallback((newGeocode: string, newName: string) => {
+    setGeocode(newGeocode, newName);
+    // Clear generated content when location changes
+    setGeneratedScene(null);
+    setGeneratedSummary(null);
+    setGeneratedInfographic(null);
+  }, [setGeocode]);
 
-      // Parse local time from conditions
-      const locationTime = new Date(currentConditions.validTimeLocal);
-      const hour = locationTime.getHours();
-      const isDay = currentConditions.isDay;
+  // Update scene config
+  const handleSceneConfigChange = useCallback((updates: Partial<WeatherSceneConfigState>) => {
+    setSceneConfig(prev => {
+      const newConfig = { ...prev, ...updates };
+      // Sync with image service when style settings change
+      if (updates.artStyle) {
+        setImageStyle(updates.artStyle);
+      }
+      if (updates.holidayTheme) {
+        setHolidayTheme(updates.holidayTheme);
+      }
+      return newConfig;
+    });
+  }, []);
 
-      const weatherData = {
+  // Generate Weather Scene
+  const handleGenerateScene = useCallback(async () => {
+    if (!currentConditions) {
+      Alert.alert('Error', 'Weather data not available');
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      // Ensure the image service uses the current style settings
+      setImageStyle(sceneConfig.artStyle);
+      setHolidayTheme(sceneConfig.holidayTheme);
+      
+      // Prepare current conditions data for the scene
+      const conditionsForScene: CurrentConditionsForScene = {
         temperature: currentConditions.temperature,
+        temperatureFeelsLike: currentConditions.temperatureFeelsLike,
         condition: currentConditions.conditionText,
-        isDay,
         humidity: currentConditions.humidity,
         windSpeed: currentConditions.windSpeed,
+        windDirectionCardinal: currentConditions.windDirectionCardinal,
+        uvIndex: currentConditions.uvIndex,
+        visibility: currentConditions.visibility,
+        dewpoint: currentConditions.dewpoint,
+        pressure: currentConditions.pressure,
+        precipitation24Hour: currentConditions.precipitation24Hour,
       };
-
-      // Decide UI layout
-      decideUI({
-        weather: weatherData,
-        time: {
-          hour,
-          period: hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening',
-        },
-        screen: {
-          width,
-          height,
-          orientation: width > height ? 'landscape' : 'portrait',
-        },
-        forecast: {
-          days: sevenDayForecast.days.length,
-        },
+      
+      const result = await generateWeatherScene({
+        location: locationName,
+        condition: currentConditions.conditionText,
+        timeOfDay: currentConditions.dayOrNight === 'D' ? 'day' : 'night',
+        temperature: currentConditions.temperature,
+        isDay: currentConditions.dayOrNight === 'D',
+        customImageUri: sceneConfig.useBranding ? (sceneConfig.customImageUri || undefined) : undefined,
+        showConditions: sceneConfig.showConditions,
+        currentConditions: conditionsForScene,
+        overlayStyle: sceneConfig.overlayStyle,
       });
+      setGeneratedScene({ imageData: result.imageData, mimeType: result.mimeType });
+    } catch (error) {
+      console.error('Failed to generate scene:', error);
+      Alert.alert('Error', 'Failed to generate weather scene');
+    } finally {
+      setIsGenerating(false);
+    }
+  }, [currentConditions, locationName, sceneConfig]);
 
-      // Determine specific time of day for better image generation
-      let timeOfDay: string;
-      if (hour >= 20 || hour < 4) {
-        timeOfDay = 'night';
-      } else if (hour >= 4 && hour < 6) {
-        timeOfDay = 'dawn';
-      } else if (hour >= 6 && hour < 7) {
-        timeOfDay = 'sunrise';
-      } else if (hour >= 7 && hour < 11) {
-        timeOfDay = 'morning';
-      } else if (hour >= 11 && hour < 14) {
-        timeOfDay = 'midday';
-      } else if (hour >= 14 && hour < 17) {
-        timeOfDay = 'afternoon';
-      } else if (hour >= 17 && hour < 19) {
-        timeOfDay = 'sunset';
-      } else {
-        timeOfDay = 'evening';
+  // Generate Weather Summary
+  const handleGenerateSummary = useCallback(async () => {
+    if (!currentConditions || !sevenDayForecast) {
+      Alert.alert('Error', 'Weather data not available');
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const result = await generateWeatherSummary({
+        currentConditions,
+        forecast: sevenDayForecast,
+        locationName,
+        style: summaryStyle,
+      });
+      setGeneratedSummary(result.summary);
+    } catch (error) {
+      console.error('Failed to generate summary:', error);
+      Alert.alert('Error', 'Failed to generate weather summary');
+    } finally {
+      setIsGenerating(false);
+    }
+  }, [currentConditions, sevenDayForecast, locationName, summaryStyle]);
+
+  // Generate Infographic
+  const handleGenerateInfographic = useCallback(async () => {
+    if (!currentConditions || !sevenDayForecast) {
+      Alert.alert('Error', 'Weather data not available');
+        return;
       }
 
-      console.log('=== GENERATION DEBUG ===');
-      console.log('Location name:', locationName);
-      console.log('Time of day:', timeOfDay);
-      console.log('Hour:', hour);
-      console.log('Is day:', isDay);
-      console.log('Valid time:', currentConditions.validTimeLocal);
-      console.log('🎨 Starting image generation for:', locationName);
+    setIsGenerating(true);
+    try {
+      const landmark = infographicConfig.showLandmark 
+        ? getPrimaryLandmark(locationName)?.name 
+        : undefined;
 
-      // Generate weather summary
-      generateWeatherSummary({
-        ...weatherData,
-        feelsLike: currentConditions.temperatureFeelsLike,
-        location: locationName,
-        timeOfDay,
-      }).then(setWeatherSummary);
-
-      // Select weather theme using AI
-      selectWeatherTheme(weatherData).then(setSelectedTheme);
-
-      // Generate weather scene image using AI
-      setIsGeneratingImage(true);
-      generateWeatherSceneImage({
-        ...weatherData,
-        location: locationName,
-        timeOfDay,
-      }).then((image) => {
-        setSceneImage(image);
-        setIsGeneratingImage(false);
-      }).catch((error) => {
-        console.error('Failed to generate scene image:', error);
-        setIsGeneratingImage(false);
+      const result = await generateWeatherInfographic({
+        forecast: sevenDayForecast,
+        currentConditions,
+        locationName,
+        infographicType: infographicConfig.infographicType,
+        visualStyle: infographicConfig.layoutStyle,
+        artStyle: infographicConfig.artStyle,
+        landmark,
+        brandName: infographicConfig.brandName || undefined,
+        tagline: infographicConfig.tagline || undefined,
+        customImageUri: infographicConfig.useBranding ? (infographicConfig.customImageUri || undefined) : undefined,
       });
+      setGeneratedInfographic({ imageData: result.imageData, mimeType: result.mimeType });
+    } catch (error) {
+      console.error('Failed to generate infographic:', error);
+      Alert.alert('Error', 'Failed to generate infographic');
+    } finally {
+      setIsGenerating(false);
     }
-  }, [currentConditions, sevenDayForecast, isLocationReady, locationName]);
+  }, [currentConditions, sevenDayForecast, locationName, infographicConfig]);
 
-  const handleSearch = async () => {
-    const query = searchQuery.trim();
-    if (!query) return;
-
-    // Clear the scene image and summary immediately
-    setSceneImage(null);
-    setIsGeneratingImage(true);
-    setWeatherSummary("");
-
-    // Geocode the search query
-    const location = await geocodeSearchQuery(query);
-    if (location) {
-      setGeocode(location.geocode, location.name);
-      setSearchQuery(location.name.split(',')[0]); // Update search to show city
-    } else {
-      Alert.alert('Location Not Found', `Could not find "${query}". Please try a different search.`);
-      setIsGeneratingImage(false);
+  // Get current generated asset for preview
+  const getCurrentAssetData = useCallback(() => {
+    switch (currentAssetType) {
+      case 'scene':
+        return { imageData: generatedScene, textContent: null };
+      case 'summary':
+        return { imageData: null, textContent: generatedSummary };
+      case 'infographic':
+        return { imageData: generatedInfographic, textContent: null };
     }
-  };
+  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic]);
 
-  const handleUseCurrentLocation = async () => {
-    // Clear the scene image and summary immediately
-    setSceneImage(null);
-    setIsGeneratingImage(true);
-    setWeatherSummary("");
+  // Handle share
+  const handleShare = useCallback(async () => {
+    const assetData = getCurrentAssetData();
+    
+    if (currentAssetType === 'summary' && assetData.textContent) {
+      // Share text
+      try {
+        await Share.share({
+          message: assetData.textContent,
+          title: 'Weather Summary',
+        });
+      } catch (error) {
+        console.error('Share error:', error);
+      }
+    } else if (assetData.imageData) {
+      // Share image
+      try {
+        const extension = assetData.imageData.mimeType === 'image/jpeg' ? 'jpg' : 'png';
+        const filename = `weather-${currentAssetType}-${Date.now()}.${extension}`;
+        const fileUri = `${FileSystem.documentDirectory}${filename}`;
+        
+        await FileSystem.writeAsStringAsync(fileUri, assetData.imageData.imageData, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
 
-    const location = await getLocationFromDevice();
-    if (location) {
-      setGeocode(location.geocode, location.name);
-      setSearchQuery(location.name.split(',')[0]);
-    } else {
-      Alert.alert(
-        'Location Error',
-        'Failed to get your current location. Please try again or enter a city name manually.',
-        [{ text: 'OK' }]
-      );
-      setIsGeneratingImage(false);
-    }
-  };
-
-  // Render themed weather component
-  const renderWeatherComponent = (overlay = false) => {
-    if (!currentConditions) return null;
-
-    const theme = weatherThemes[selectedTheme];
-
-    // Adapt current conditions to the format ThemedWeatherCard expects
-    const adaptedCurrent = {
-      temp_f: currentConditions.temperature,
-      condition: {
-        text: currentConditions.conditionText,
-        icon: currentConditions.iconCode, // Pass icon code - utility will convert to URL
-        code: currentConditions.iconCode,
-      },
-      is_day: currentConditions.isDay ? 1 : 0,
-      humidity: currentConditions.humidity,
-      wind_mph: currentConditions.windSpeed,
-      feelslike_f: currentConditions.temperatureFeelsLike,
-      uv: currentConditions.uvIndex,
-      wind_dir: currentConditions.windDirectionCardinal,
-      pressure_in: currentConditions.pressure,
-      vis_miles: currentConditions.visibility,
-      // Additional fields that might be used
-      temp_c: Math.round((currentConditions.temperature - 32) * 5 / 9),
-      feelslike_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
-      wind_kph: Math.round(currentConditions.windSpeed * 1.60934),
-      pressure_mb: Math.round(currentConditions.pressure * 33.8639),
-      vis_km: Math.round(currentConditions.visibility * 1.60934),
-      precip_in: currentConditions.precipitation1Hour ?? 0,
-      precip_mm: (currentConditions.precipitation1Hour ?? 0) * 25.4,
-      cloud: 0, // Not available in IBM response
-      gust_mph: currentConditions.windGust ?? currentConditions.windSpeed,
-      gust_kph: (currentConditions.windGust ?? currentConditions.windSpeed) * 1.60934,
-      dewpoint_f: currentConditions.dewpoint,
-      dewpoint_c: Math.round((currentConditions.dewpoint - 32) * 5 / 9),
-      heatindex_f: currentConditions.temperatureFeelsLike,
-      heatindex_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
-      windchill_f: currentConditions.temperatureFeelsLike,
-      windchill_c: Math.round((currentConditions.temperatureFeelsLike - 32) * 5 / 9),
-      wind_degree: currentConditions.windDirection,
-      last_updated: currentConditions.validTimeLocal,
-      last_updated_epoch: Date.parse(currentConditions.validTimeLocal) / 1000,
-    };
-
-    // Parse location name into parts
-    const locationParts = locationName.split(',').map(s => s.trim());
-    const adaptedLocation = {
-      name: locationParts[0] || 'Unknown',
-      region: locationParts[1] || '',
-      country: locationParts[2] || '',
-      lat: 0, // We don't have this in context
-      lon: 0,
-      tz_id: '',
-      localtime_epoch: Date.parse(currentConditions.validTimeLocal) / 1000,
-      localtime: currentConditions.validTimeLocal,
-    };
-
-    return <ThemedWeatherCard current={adaptedCurrent} location={adaptedLocation} theme={theme} overlay={overlay} />;
-  };
-
-  // Render AI-generated weather summary
-  const renderWeatherSummary = () => {
-    if (!weatherSummary) return null;
-
-    const theme = weatherThemes[selectedTheme];
-
-    return (
-      <LinearGradient
-        colors={[...theme.cardBackground, theme.cardBackground[0]]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{
-          borderRadius: 24,
-          padding: 24,
-          marginTop: 16,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.2,
-          shadowRadius: 12,
-          elevation: 8,
-        }}
-      >
-        <Text
-          style={{
-            fontSize: 18,
-            lineHeight: 28,
-            color: theme.textColor,
-          }}
-          maxFontSizeMultiplier={1.3}
-        >
-          {weatherSummary}
-        </Text>
-      </LinearGradient>
-    );
-  };
-
-  if (error) {
-    return (
-      <View style={styles.centerContainer}>
-        <Text style={styles.errorText}>Error: {error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={refreshWeather}>
-          <Text style={styles.retryButtonText}>Retry</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  if (isLoading && !currentConditions) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#007AFF" />
-        <Text style={styles.loadingText}>Loading weather...</Text>
-      </View>
-    );
-  }
-
-  if (!currentConditions || !sevenDayForecast) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#007AFF" />
-        <Text style={styles.loadingText}>Preparing your weather...</Text>
-      </View>
-    );
-  }
-
-  const theme = weatherThemes[selectedTheme];
-  const backgroundImageUri = sceneImage ? `data:${sceneImage.mimeType};base64,${sceneImage.imageData}` : null;
-
-  return (
-    <View style={styles.mainContainer}>
-      {/* Blurred background image - fills entire screen, or gradient if no image */}
-      {backgroundImageUri ? (
-        <Image
-          source={{ uri: backgroundImageUri }}
-          style={styles.backgroundImage}
-          contentFit="cover"
-          blurRadius={20}
-        />
-      ) : (
-        // Default gradient background when no image is available
-        <LinearGradient
-          colors={theme.primaryGradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.backgroundImage}
-        />
-      )}
-
-      {/* Gradient overlay for better readability - lighter opacity to show background */}
-      <LinearGradient
-        colors={[
-          `${theme.primaryGradient[0]}66`,
-          `${theme.primaryGradient[1]}44`,
-          `${theme.primaryGradient[0]}66`,
-        ]}
-        style={styles.gradientOverlay}
-      />
-
-      {/* Collapsible search - floating button */}
-      <CollapsibleSearch
-        searchQuery={searchQuery}
-        onSearchQueryChange={setSearchQuery}
-        onSearch={handleSearch}
-        onUseCurrentLocation={handleUseCurrentLocation}
-        onOpenSettings={() => setIsSettingsVisible(true)}
-        accentColor={theme.accentColor}
-        textColor={theme.textColor}
-        cardBackground={theme.cardBackground}
-      />
-
-      {/* Safe area wrapper for content */}
-      <SafeAreaView style={styles.safeArea}>
-        <WeatherScreenLayout
-        layoutType="single-column"
-        headerSlot={
-          <WeatherSceneImage
-            imageData={sceneImage}
-            isLoading={isGeneratingImage}
-            showPrompt={false}
-          >
-            {/* Overlay weather card on the image with white text */}
-            {renderWeatherComponent(true)}
-          </WeatherSceneImage>
+        if (Platform.OS === 'ios') {
+          ActionSheetIOS.showShareActionSheetWithOptions(
+            {
+              url: fileUri,
+              message: `Weather ${currentAssetType} for ${locationName}`,
+            },
+            (error) => console.error('Share failed:', error),
+            (success, method) => {
+              if (success) console.log('Shared via:', method);
+            }
+          );
+      } else {
+          await Share.share({
+            url: fileUri,
+            title: `Weather ${currentAssetType}`,
+            message: `Weather ${currentAssetType} for ${locationName}`,
+          });
         }
-        forecastSlot={renderWeatherSummary()}
-        isRefreshing={isLoading}
-        onRefresh={refreshWeather}
-      />
-      </SafeAreaView>
+      } catch (error) {
+        console.error('Share error:', error);
+        Alert.alert('Error', 'Failed to share');
+      }
+    } else {
+      Alert.alert('Nothing to Share', 'Generate an asset first to share it.');
+    }
+  }, [currentAssetType, getCurrentAssetData, locationName]);
 
-      {/* Floating action button - Create Infographic */}
-      <Pressable
-        style={styles.fab}
-        onPress={() => router.push('/infographic')}
+  // Check if current asset has content
+  const hasGeneratedContent = useCallback(() => {
+    switch (currentAssetType) {
+      case 'scene':
+        return !!generatedScene;
+      case 'summary':
+        return !!generatedSummary;
+      case 'infographic':
+        return !!generatedInfographic;
+    }
+  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic]);
+
+  // Update infographic config
+  const handleInfographicConfigChange = useCallback((updates: Partial<InfographicConfigState>) => {
+    setInfographicConfig(prev => ({ ...prev, ...updates }));
+  }, []);
+
+    return (
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Weather Assets</Text>
+        <Pressable 
+          style={[styles.shareButton, !hasGeneratedContent() && styles.shareButtonDisabled]}
+          onPress={handleShare}
+          disabled={!hasGeneratedContent()}
+        >
+          <Ionicons name="share-outline" size={20} color={hasGeneratedContent() ? '#fff' : '#ccc'} />
+        </Pressable>
+      </View>
+
+      {/* Location Picker */}
+      <LocationPicker
+        locationName={locationName}
+        onLocationChange={handleLocationChange}
+        isLoading={isWeatherLoading}
+      />
+
+      {/* Asset Type Indicator */}
+      <AssetTypeIndicator
+        currentType={currentAssetType}
+        onTypeChange={handleTypeChange}
+      />
+
+      {/* Carousel */}
+      <ScrollView
+        ref={scrollViewRef}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
+        style={styles.carousel}
       >
-        <Ionicons name="image-outline" size={24} color="#fff" />
-      </Pressable>
+        {/* Weather Scene Page */}
+        <ScrollView style={[styles.page, { width: SCREEN_WIDTH }]} showsVerticalScrollIndicator={false}>
+          <AssetPreview
+            assetType="scene"
+            imageData={generatedScene}
+            isLoading={isGenerating && currentAssetType === 'scene'}
+            locationName={locationName}
+          />
+          
+          <Pressable
+            style={[styles.generateButton, isGenerating && styles.generateButtonDisabled]}
+            onPress={handleGenerateScene}
+            disabled={isGenerating}
+          >
+            <Ionicons name="sparkles" size={20} color="#fff" />
+            <Text style={styles.generateButtonText}>
+              {generatedScene ? 'Regenerate Scene' : 'Generate Weather Scene'}
+            </Text>
+          </Pressable>
 
-      {/* Image settings sheet */}
-      <ImageSettingsSheet
-        visible={isSettingsVisible}
-        onClose={() => setIsSettingsVisible(false)}
-      />
+          <WeatherSceneConfig
+            config={sceneConfig}
+            onConfigChange={handleSceneConfigChange}
+          />
+        </ScrollView>
+
+        {/* Weather Summary Page */}
+        <ScrollView style={[styles.page, { width: SCREEN_WIDTH }]} showsVerticalScrollIndicator={false}>
+          <AssetPreview
+            assetType="summary"
+            textContent={generatedSummary}
+            isLoading={isGenerating && currentAssetType === 'summary'}
+            locationName={locationName}
+          />
+          
+          <Pressable
+            style={[styles.generateButton, isGenerating && styles.generateButtonDisabled]}
+            onPress={handleGenerateSummary}
+            disabled={isGenerating}
+          >
+            <Ionicons name="sparkles" size={20} color="#fff" />
+            <Text style={styles.generateButtonText}>
+              {generatedSummary ? 'Regenerate Summary' : 'Generate Weather Summary'}
+            </Text>
+          </Pressable>
+
+          <WeatherSummaryConfig
+            summaryStyle={summaryStyle}
+            onSummaryStyleChange={setSummaryStyle}
+          />
+        </ScrollView>
+
+        {/* Infographic Page */}
+        <View style={[styles.page, { width: SCREEN_WIDTH }]}>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <AssetPreview
+              assetType="infographic"
+              imageData={generatedInfographic}
+              isLoading={isGenerating && currentAssetType === 'infographic'}
+              locationName={locationName}
+            />
+            
+            <Pressable
+              style={[styles.generateButton, isGenerating && styles.generateButtonDisabled]}
+              onPress={handleGenerateInfographic}
+              disabled={isGenerating}
+            >
+              <Ionicons name="sparkles" size={20} color="#fff" />
+              <Text style={styles.generateButtonText}>
+                {generatedInfographic ? 'Regenerate Infographic' : 'Generate Infographic'}
+              </Text>
+            </Pressable>
+
+            <InfographicConfig
+              config={infographicConfig}
+              onConfigChange={handleInfographicConfigChange}
+            />
+          </ScrollView>
     </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  mainContainer: {
+  container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
-    position: 'relative',
   },
-  backgroundImage: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
-  },
-  gradientOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
-  },
-  safeArea: {
-    flex: 1,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  header: {
+    flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f5f5f5',
-    padding: 20,
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#666',
-  },
-  errorText: {
-    fontSize: 16,
-    color: '#ff3b30',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  retryButton: {
-    backgroundColor: '#007AFF',
-    paddingHorizontal: 24,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
     paddingVertical: 12,
-    borderRadius: 8,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
   },
-  retryButtonText: {
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#333',
+  },
+  shareButton: {
+    backgroundColor: '#007AFF',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  shareButtonDisabled: {
+    backgroundColor: '#e0e0e0',
+  },
+  carousel: {
+    flex: 1,
+  },
+  page: {
+    flex: 1,
+  },
+  generateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#007AFF',
+    marginHorizontal: 20,
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
+  generateButtonDisabled: {
+    opacity: 0.6,
+  },
+  generateButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
-  },
-  fab: {
-    position: 'absolute',
-    bottom: 100,
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#007AFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
   },
 });
