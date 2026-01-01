@@ -19,6 +19,7 @@ import { useWeather } from '@/hooks/useWeather';
 import { generateWeatherScene, setImageStyle, setHolidayTheme, CurrentConditionsForScene } from '@/services/geminiImageService';
 import { generateWeatherSummary, SummaryStyle } from '@/services/weatherSummaryService';
 import { generateWeatherInfographic } from '@/services/infographicImageService';
+import { r2UploadService } from '@/services/r2UploadService';
 import { getPrimaryLandmark } from '@/utils/landmarkSuggestions';
 import { useRef, useState, useCallback, useEffect } from 'react';
 import {
@@ -199,6 +200,24 @@ export default function Index() {
         overlayStyle: sceneConfig.overlayStyle,
       });
       setGeneratedScene({ imageData: result.imageData, mimeType: result.mimeType });
+
+      // Upload to R2 (non-blocking - don't wait for completion)
+      r2UploadService.uploadImage(
+        result.imageData,
+        result.mimeType,
+        {
+          type: 'scene',
+          location: locationName,
+          timestamp: new Date().toISOString(),
+          artStyle: sceneConfig.artStyle,
+          holidayTheme: sceneConfig.holidayTheme,
+          overlayStyle: sceneConfig.overlayStyle,
+          condition: currentConditions.conditionText,
+        }
+      ).catch(err => {
+        // Silently log upload errors - don't interrupt user experience
+        console.warn('R2 upload failed (non-critical):', err);
+      });
     } catch (error) {
       console.error('Failed to generate scene:', error);
       Alert.alert('Error', 'Failed to generate weather scene');
@@ -223,6 +242,21 @@ export default function Index() {
         style: summaryStyle,
       });
       setGeneratedSummary(result.summary);
+
+      // Upload to R2 (non-blocking - don't wait for completion)
+      r2UploadService.uploadText(
+        result.summary,
+        {
+          type: 'summary',
+          location: locationName,
+          timestamp: new Date().toISOString(),
+          style: summaryStyle,
+          condition: currentConditions.conditionText,
+        }
+      ).catch(err => {
+        // Silently log upload errors - don't interrupt user experience
+        console.warn('R2 upload failed (non-critical):', err);
+      });
     } catch (error) {
       console.error('Failed to generate summary:', error);
       Alert.alert('Error', 'Failed to generate weather summary');
@@ -257,6 +291,24 @@ export default function Index() {
         customImageUri: infographicConfig.useBranding ? (infographicConfig.customImageUri || undefined) : undefined,
       });
       setGeneratedInfographic({ imageData: result.imageData, mimeType: result.mimeType });
+
+      // Upload to R2 (non-blocking - don't wait for completion)
+      r2UploadService.uploadImage(
+        result.imageData,
+        result.mimeType,
+        {
+          type: 'infographic',
+          location: locationName,
+          timestamp: new Date().toISOString(),
+          artStyle: infographicConfig.artStyle,
+          layoutStyle: infographicConfig.layoutStyle,
+          infographicType: infographicConfig.infographicType,
+          landmark: landmark || 'none',
+        }
+      ).catch(err => {
+        // Silently log upload errors - don't interrupt user experience
+        console.warn('R2 upload failed (non-critical):', err);
+      });
     } catch (error) {
       console.error('Failed to generate infographic:', error);
       Alert.alert('Error', 'Failed to generate infographic');

@@ -3,7 +3,6 @@
  * Uses Gemini 3 Pro Image to generate weather scene images with various artistic styles
  */
 
-import { Asset } from 'expo-asset';
 import * as FileSystem from 'expo-file-system/legacy';
 
 const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
@@ -145,43 +144,10 @@ function getAutoHoliday(): HolidayTheme {
   return 'none';
 }
 
-// Source image to extract elements from and incorporate into generated scenes
-const SOURCE_IMAGE_PATH = require('@/assets/images/SCR-20251223-suol.png');
-
 export interface ImageGenerationResult {
   imageData: string; // Base64 encoded image
   mimeType: string;
   prompt: string;
-}
-
-/**
- * Load and convert the source image to base64
- * This image will be analyzed by Gemini to extract elements for incorporation
- */
-async function loadSourceImage(): Promise<{ data: string; mimeType: string } | null> {
-  try {
-    // Load the asset
-    const asset = Asset.fromModule(SOURCE_IMAGE_PATH);
-    await asset.downloadAsync();
-
-    if (!asset.localUri) {
-      console.error('Failed to load source image: no local URI');
-      return null;
-    }
-
-    // Read the file as base64
-    const base64 = await FileSystem.readAsStringAsync(asset.localUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-
-    return {
-      data: base64,
-      mimeType: 'image/png',
-    };
-  } catch (error) {
-    console.error('Failed to load source image:', error);
-    return null;
-  }
 }
 
 /**
@@ -230,11 +196,14 @@ export async function generateImage(prompt: string, customImageUri?: string, art
   console.log('Prompt:', prompt.substring(0, 100) + '...');
 
   try {
-    // Load the source image to extract elements from
-    console.log('📸 Loading source image...');
-    const sourceImage = customImageUri 
-      ? await loadCustomImage(customImageUri)
-      : await loadSourceImage();
+    // Load the source image to extract elements from (only if provided)
+    let sourceImage = null;
+    if (customImageUri) {
+      console.log('📸 Loading custom source image...');
+      sourceImage = await loadCustomImage(customImageUri);
+    } else {
+      console.log('ℹ️  No source image provided - generating without branding');
+    }
 
     // Build the parts array - include source image if available
     const parts: any[] = [];

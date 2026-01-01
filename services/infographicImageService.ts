@@ -414,7 +414,7 @@ export async function generateWeatherInfographic(
   console.log('Layout Style:', visualStyle);
   console.log('Art Style:', artStyle);
   console.log('Landmark:', displayLandmark || 'none');
-  console.log('Custom Image:', customImageUri ? 'Yes' : 'Default');
+  console.log('Brand Image:', customImageUri ? 'Yes' : 'None');
   
   try {
     const result = await generateImage(prompt, customImageUri, artStyle);
