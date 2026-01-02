@@ -12,13 +12,15 @@ import {
   WeatherSceneConfig,
   WeatherSummaryConfig,
   InfographicConfig,
+  WeatherVideoConfig,
   ASSET_TYPES,
 } from '@/components/generation';
-import type { AssetType, InfographicConfigState, WeatherSceneConfigState } from '@/components/generation';
+import type { AssetType, InfographicConfigState, WeatherSceneConfigState, WeatherVideoConfigState } from '@/components/generation';
 import { useWeather } from '@/hooks/useWeather';
 import { generateWeatherScene, setImageStyle, setHolidayTheme, CurrentConditionsForScene } from '@/services/geminiImageService';
 import { generateWeatherSummary, SummaryStyle } from '@/services/weatherSummaryService';
 import { generateWeatherInfographic } from '@/services/infographicImageService';
+import { heygenVideoService } from '@/services/heygenVideoService';
 import { r2UploadService } from '@/services/r2UploadService';
 import { getPrimaryLandmark } from '@/utils/landmarkSuggestions';
 import { useRef, useState, useCallback, useEffect } from 'react';
@@ -33,6 +35,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -61,6 +64,14 @@ export default function Index() {
   const [generatedScene, setGeneratedScene] = useState<{ imageData: string; mimeType: string } | null>(null);
   const [generatedSummary, setGeneratedSummary] = useState<string | null>(null);
   const [generatedInfographic, setGeneratedInfographic] = useState<{ imageData: string; mimeType: string } | null>(null);
+  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
+  const [isGeneratingScript, setIsGeneratingScript] = useState(false);
+
+  // Script editing state
+  const [isEditingScript, setIsEditingScript] = useState(false);
+  const [editedCurrentScript, setEditedCurrentScript] = useState('');
+  const [editedUpNextScript, setEditedUpNextScript] = useState('');
+  const [editedWeekAheadScript, setEditedWeekAheadScript] = useState('');
 
   // Weather Scene config state
   const [sceneConfig, setSceneConfig] = useState<WeatherSceneConfigState>({
@@ -87,6 +98,23 @@ export default function Index() {
     brandName: '',
     tagline: '',
     showLandmark: true,
+  });
+
+  // Video config state
+  const [videoConfig, setVideoConfig] = useState<WeatherVideoConfigState>({
+    tone: 'professional',
+    focus: 'full-forecast',
+    avatar: 'woman',
+    avatarId: null,
+    avatarName: '',
+    avatarVoiceId: null,
+    aspectRatio: '9:16',
+    isTalkingPhoto: false,
+    includeWeatherScene: false,
+    currentScript: null,
+    upNextScript: null,
+    weekAheadScript: null,
+    scriptIsEdited: false,
   });
 
   // Initialize with current location on mount
@@ -143,6 +171,9 @@ export default function Index() {
     setGeneratedScene(null);
     setGeneratedSummary(null);
     setGeneratedInfographic(null);
+    setGeneratedVideoUrl(null);
+    // Also reset video script since it's location-specific
+    setVideoConfig(prev => ({ ...prev, script: null, scriptIsEdited: false }));
   }, [setGeocode]);
 
   // Update scene config
@@ -321,13 +352,15 @@ export default function Index() {
   const getCurrentAssetData = useCallback(() => {
     switch (currentAssetType) {
       case 'scene':
-        return { imageData: generatedScene, textContent: null };
+        return { imageData: generatedScene, textContent: null, videoUrl: null };
       case 'summary':
-        return { imageData: null, textContent: generatedSummary };
+        return { imageData: null, textContent: generatedSummary, videoUrl: null };
       case 'infographic':
-        return { imageData: generatedInfographic, textContent: null };
+        return { imageData: generatedInfographic, textContent: null, videoUrl: null };
+      case 'video':
+        return { imageData: null, textContent: null, videoUrl: generatedVideoUrl };
     }
-  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic]);
+  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic, generatedVideoUrl]);
 
   // Handle share
   const handleShare = useCallback(async () => {
@@ -390,12 +423,201 @@ export default function Index() {
         return !!generatedSummary;
       case 'infographic':
         return !!generatedInfographic;
+      case 'video':
+        return !!generatedVideoUrl;
     }
-  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic]);
+  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic, generatedVideoUrl]);
 
   // Update infographic config
   const handleInfographicConfigChange = useCallback((updates: Partial<InfographicConfigState>) => {
     setInfographicConfig(prev => ({ ...prev, ...updates }));
+  }, []);
+
+  // Update video config
+  const handleVideoConfigChange = useCallback((updates: Partial<WeatherVideoConfigState>) => {
+    setVideoConfig(prev => ({ ...prev, ...updates }));
+  }, []);
+
+  // Generate video script
+  const handleGenerateScript = useCallback(async () => {
+    if (!currentConditions || !sevenDayForecast) {
+      console.warn('Weather data not available');
+      return;
+    }
+
+    if (!heygenVideoService.isReady()) {
+      console.error('HeyGen API not configured');
+      return;
+    }
+
+    console.log('🎬 Starting script generation with config:', {
+      includeWeatherScene: videoConfig.includeWeatherScene,
+      hasGeneratedScene: !!generatedScene,
+    });
+
+    setIsGeneratingScript(true);
+    try {
+      const scriptResult = await heygenVideoService.generateScript(
+        {
+          currentConditions,
+          forecast: sevenDayForecast,
+          locationName,
+        },
+        {
+          tone: videoConfig.tone,
+          focus: videoConfig.focus,
+          avatar: videoConfig.avatar,
+          avatarName: videoConfig.avatarName,
+          includeWeatherScene: videoConfig.includeWeatherScene,
+        }
+      );
+
+      // Update config with generated scripts (always 3 scenes)
+      console.log('📝 Script generation result:', {
+        hasCurrentScript: !!scriptResult.currentScript,
+        hasUpNextScript: !!scriptResult.upNextScript,
+        hasWeekAheadScript: !!scriptResult.weekAheadScript,
+      });
+      
+      setVideoConfig(prev => ({ 
+        ...prev, 
+        currentScript: scriptResult.currentScript,
+        upNextScript: scriptResult.upNextScript,
+        weekAheadScript: scriptResult.weekAheadScript,
+        scriptIsEdited: false 
+      }));
+      
+      console.log('✅ Video config updated with scripts');
+      // Script generated successfully - no alert needed, UI will update
+    } catch (error) {
+      console.error('Failed to generate script:', error);
+    } finally {
+      setIsGeneratingScript(false);
+    }
+  }, [currentConditions, sevenDayForecast, locationName, videoConfig]);
+
+  // Generate video
+  const handleGenerateVideo = useCallback(async () => {
+    if (!currentConditions || !sevenDayForecast) {
+      Alert.alert('Error', 'Weather data not available');
+      return;
+    }
+
+    if (!videoConfig.currentScript || !videoConfig.upNextScript || !videoConfig.weekAheadScript) {
+      console.warn('Scripts not complete - user needs to generate scripts first');
+      return;
+    }
+
+    if (!heygenVideoService.isReady()) {
+      console.error('HeyGen API not configured');
+      return;
+    }
+
+    setCurrentAssetType('video');
+    setIsGenerating(true);
+    try {
+      // Upload weather scene to R2 if included (will use as background for scenes)
+      let backgroundImageUrl: string | undefined;
+      if (videoConfig.includeWeatherScene && generatedScene) {
+        console.log('📤 Uploading weather scene to R2 for backgrounds...');
+        const uploadResult = await r2UploadService.uploadImage(
+          generatedScene.imageData,
+          generatedScene.mimeType,
+          {
+            type: 'scene',
+            location: locationName,
+            timestamp: new Date().toISOString(),
+            artStyle: sceneConfig.artStyle,
+            holidayTheme: sceneConfig.holidayTheme,
+            overlayStyle: sceneConfig.overlayStyle,
+          }
+        );
+
+        if (uploadResult.success && uploadResult.url) {
+          backgroundImageUrl = uploadResult.url;
+          console.log('✅ Weather scene uploaded to R2:', backgroundImageUrl);
+        } else {
+          console.error('❌ Failed to upload weather scene:', uploadResult.error);
+          throw new Error('Failed to upload weather scene for video');
+        }
+      }
+
+      console.log('🎬 Creating video with 3 scenes:', {
+        hasCurrentScript: !!videoConfig.currentScript,
+        hasUpNextScript: !!videoConfig.upNextScript,
+        hasWeekAheadScript: !!videoConfig.weekAheadScript,
+        hasBackgroundImage: !!backgroundImageUrl,
+      });
+
+      // Create video with HeyGen (3 scenes: Current, Up Next, Week Ahead)
+      const videoResult = await heygenVideoService.createVideo({
+        ...videoConfig,
+        avatarId: videoConfig.avatarId || undefined,
+        isTalkingPhoto: videoConfig.isTalkingPhoto,
+        currentScript: videoConfig.currentScript,
+        upNextScript: videoConfig.upNextScript,
+        weekAheadScript: videoConfig.weekAheadScript,
+        // Use same background for all 3 scenes (can be customized per scene later)
+        currentBackgroundUrl: backgroundImageUrl,
+        upNextBackgroundUrl: backgroundImageUrl,
+        weekAheadBackgroundUrl: backgroundImageUrl,
+        locationName,
+      });
+
+      // Poll for completion (video status shown in UI via isGenerating state)
+      const completedVideo = await heygenVideoService.pollVideoCompletion(videoResult.videoId);
+
+      if (completedVideo.videoUrl) {
+        setGeneratedVideoUrl(completedVideo.videoUrl);
+
+        // Upload to R2 (non-blocking - don't wait for completion)
+        r2UploadService.uploadVideo(
+          completedVideo.videoUrl,
+          {
+            type: 'video',
+            location: locationName,
+            timestamp: new Date().toISOString(),
+            tone: videoConfig.tone,
+            focus: videoConfig.focus,
+            avatar: videoConfig.avatar,
+          }
+        ).catch(err => {
+          // Silently log upload errors - don't interrupt user experience
+          console.warn('R2 upload failed (non-critical):', err);
+        });
+
+        // Video ready - UI will update automatically
+      }
+    } catch (error) {
+      console.error('Failed to generate video:', error);
+    } finally {
+      setIsGenerating(false);
+    }
+  }, [currentConditions, sevenDayForecast, locationName, videoConfig]);
+
+  // Start editing scripts
+  const handleStartEditing = useCallback(() => {
+    setEditedCurrentScript(videoConfig.currentScript || '');
+    setEditedUpNextScript(videoConfig.upNextScript || '');
+    setEditedWeekAheadScript(videoConfig.weekAheadScript || '');
+    setIsEditingScript(true);
+  }, [videoConfig.currentScript, videoConfig.upNextScript, videoConfig.weekAheadScript]);
+
+  // Save edited scripts
+  const handleSaveScripts = useCallback(() => {
+    setVideoConfig(prev => ({
+      ...prev,
+      currentScript: editedCurrentScript.trim(),
+      upNextScript: editedUpNextScript.trim(),
+      weekAheadScript: editedWeekAheadScript.trim(),
+      scriptIsEdited: true,
+    }));
+    setIsEditingScript(false);
+  }, [editedCurrentScript, editedUpNextScript, editedWeekAheadScript]);
+
+  // Cancel editing
+  const handleCancelEditing = useCallback(() => {
+    setIsEditingScript(false);
   }, []);
 
     return (
@@ -513,7 +735,179 @@ export default function Index() {
               onConfigChange={handleInfographicConfigChange}
             />
           </ScrollView>
-    </View>
+        </View>
+
+        {/* Video Forecast Page */}
+        <View style={[styles.page, { width: SCREEN_WIDTH }]}>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            {/* Script Generation Button */}
+            {!videoConfig.currentScript && (
+              <Pressable
+                style={[styles.generateButton, (isGeneratingScript || isGenerating) && styles.generateButtonDisabled]}
+                onPress={handleGenerateScript}
+                disabled={isGeneratingScript || isGenerating}
+              >
+                <Ionicons name="document-text" size={20} color="#fff" />
+                <Text style={styles.generateButtonText}>
+                  {isGeneratingScript ? 'Generating Script...' : 'Generate Script'}
+                </Text>
+              </Pressable>
+            )}
+
+            {/* Display Generated Scripts (3 Scenes) */}
+            {videoConfig.currentScript && (
+              <View style={styles.scriptContainer}>
+                <View style={styles.scriptHeader}>
+                  <View style={styles.scriptHeaderLeft}>
+                    <Text style={styles.scriptHeaderTitle}>
+                      📝 Generated Script (3 Scenes)
+                    </Text>
+                  </View>
+                  <View style={styles.scriptHeaderButtons}>
+                    {!isEditingScript && (
+                      <Pressable
+                        style={styles.scriptActionButton}
+                        onPress={handleStartEditing}
+                        disabled={isGeneratingScript || isGenerating}
+                      >
+                        <Ionicons 
+                          name="create-outline" 
+                          size={18} 
+                          color="#007AFF" 
+                        />
+                      </Pressable>
+                    )}
+                    {!isEditingScript && (
+                      <Pressable
+                        style={styles.scriptActionButton}
+                        onPress={handleGenerateScript}
+                        disabled={isGeneratingScript || isGenerating}
+                      >
+                        <Ionicons 
+                          name={isGeneratingScript ? "hourglass-outline" : "refresh"} 
+                          size={18} 
+                          color={isGeneratingScript ? "#999" : "#007AFF"} 
+                        />
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+                
+                {/* Scene 1: Current Conditions (Avatar on right) */}
+                <View style={styles.scriptSection}>
+                  <Text style={styles.scriptLabel}>🌤️ Scene 1: Current Conditions (Avatar positioned right)</Text>
+                  {isEditingScript ? (
+                    <TextInput
+                      style={styles.scriptTextArea}
+                      value={editedCurrentScript}
+                      onChangeText={setEditedCurrentScript}
+                      multiline
+                      numberOfLines={4}
+                      placeholder="Enter script for intro and current conditions..."
+                      placeholderTextColor="#999"
+                    />
+                  ) : (
+                    <Text style={styles.scriptText}>{videoConfig.currentScript}</Text>
+                  )}
+                </View>
+
+                {/* Scene 2: Up Next */}
+                {videoConfig.upNextScript && (
+                  <View style={styles.scriptSection}>
+                    <Text style={styles.scriptLabel}>⏭️ Scene 2: Up Next (Next 1-2 Days, Avatar centered)</Text>
+                    {isEditingScript ? (
+                      <TextInput
+                        style={styles.scriptTextArea}
+                        value={editedUpNextScript}
+                        onChangeText={setEditedUpNextScript}
+                        multiline
+                        numberOfLines={4}
+                        placeholder="Enter script for next 1-2 days..."
+                        placeholderTextColor="#999"
+                      />
+                    ) : (
+                      <Text style={styles.scriptText}>{videoConfig.upNextScript}</Text>
+                    )}
+                  </View>
+                )}
+
+                {/* Scene 3: Week Ahead */}
+                {videoConfig.weekAheadScript && (
+                  <View style={styles.scriptSection}>
+                    <Text style={styles.scriptLabel}>📅 Scene 3: Week Ahead (Avatar centered)</Text>
+                    {isEditingScript ? (
+                      <TextInput
+                        style={styles.scriptTextArea}
+                        value={editedWeekAheadScript}
+                        onChangeText={setEditedWeekAheadScript}
+                        multiline
+                        numberOfLines={4}
+                        placeholder="Enter script for week ahead..."
+                        placeholderTextColor="#999"
+                      />
+                    ) : (
+                      <Text style={styles.scriptText}>{videoConfig.weekAheadScript}</Text>
+                    )}
+                  </View>
+                )}
+
+                {/* Edit Action Buttons */}
+                {isEditingScript && (
+                  <View style={styles.scriptEditActions}>
+                    <Pressable
+                      style={[styles.scriptEditButton, styles.scriptEditButtonCancel]}
+                      onPress={handleCancelEditing}
+                    >
+                      <Text style={styles.scriptEditButtonTextCancel}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.scriptEditButton, styles.scriptEditButtonSave]}
+                      onPress={handleSaveScripts}
+                    >
+                      <Ionicons name="checkmark" size={18} color="#fff" />
+                      <Text style={styles.scriptEditButtonText}>Save Changes</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* Video Preview (smaller, below script) */}
+            {(generatedVideoUrl || (isGenerating && currentAssetType === 'video')) && (
+              <View style={styles.videoPreviewContainer}>
+                <AssetPreview
+                  assetType="video"
+                  videoUrl={generatedVideoUrl}
+                  isLoading={isGenerating && currentAssetType === 'video'}
+                  locationName={locationName}
+                  customHeight={250}
+                />
+              </View>
+            )}
+
+            {/* Video Generation Button */}
+            {videoConfig.currentScript && (
+              <Pressable
+                style={[styles.generateButton, isGenerating && styles.generateButtonDisabled]}
+                onPress={handleGenerateVideo}
+                disabled={isGenerating}
+              >
+                <Ionicons name="videocam" size={20} color="#fff" />
+                <Text style={styles.generateButtonText}>
+                  {isGenerating ? 'Generating Video...' : generatedVideoUrl ? 'Regenerate Video' : 'Generate Video'}
+                </Text>
+              </Pressable>
+            )}
+
+            <WeatherVideoConfig
+              config={videoConfig}
+              onConfigChange={handleVideoConfigChange}
+              generatedAssets={{
+                hasWeatherScene: !!generatedScene,
+              }}
+            />
+          </ScrollView>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -570,6 +964,131 @@ const styles = StyleSheet.create({
   generateButtonText: {
     color: '#fff',
     fontSize: 16,
+    fontWeight: '600',
+  },
+  scriptContainer: {
+    backgroundColor: '#fff',
+    marginHorizontal: 16,
+    marginVertical: 12,
+    borderRadius: 12,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  scriptHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  scriptHeaderLeft: {
+    flex: 1,
+  },
+  scriptHeaderTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#333',
+  },
+  regenerateButton: {
+    padding: 8,
+    marginLeft: 12,
+    borderRadius: 8,
+    backgroundColor: '#f0f0f0',
+  },
+  warningText: {
+    fontSize: 13,
+    color: '#FF9500',
+    marginTop: 8,
+    lineHeight: 18,
+  },
+  scriptSection: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#f0f0f0',
+  },
+  scriptLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginBottom: 8,
+  },
+  scriptText: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: '#333',
+  },
+  videoPreviewContainer: {
+    marginHorizontal: 16,
+    marginVertical: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+    height: 250,
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  scriptHeaderButtons: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  scriptActionButton: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: '#f0f0f0',
+  },
+  scriptTextArea: {
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#007AFF',
+    minHeight: 80,
+    fontSize: 15,
+    lineHeight: 22,
+    color: '#333',
+    textAlignVertical: 'top',
+  },
+  scriptEditActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#e0e0e0',
+  },
+  scriptEditButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  scriptEditButtonCancel: {
+    backgroundColor: '#f0f0f0',
+  },
+  scriptEditButtonTextCancel: {
+    color: '#666',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  scriptEditButtonSave: {
+    backgroundColor: '#007AFF',
+  },
+  scriptEditButtonText: {
+    color: '#fff',
+    fontSize: 15,
     fontWeight: '600',
   },
 });

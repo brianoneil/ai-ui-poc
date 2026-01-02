@@ -13,6 +13,7 @@ const R2_ACCOUNT_ID = process.env.EXPO_PUBLIC_R2_ACCOUNT_ID;
 const R2_ACCESS_KEY_ID = process.env.EXPO_PUBLIC_R2_ACCESS_KEY_ID;
 const R2_SECRET_ACCESS_KEY = process.env.EXPO_PUBLIC_R2_SECRET_ACCESS_KEY;
 const R2_BUCKET_NAME = process.env.EXPO_PUBLIC_R2_BUCKET_NAME;
+const R2_PUBLIC_URL = process.env.EXPO_PUBLIC_R2_PUBLIC_URL || 'https://brainivylabs.com';
 
 // R2 endpoint format: https://<account_id>.r2.cloudflarestorage.com
 const R2_ENDPOINT = R2_ACCOUNT_ID ? `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined;
@@ -25,7 +26,7 @@ export interface UploadResult {
 }
 
 export interface UploadMetadata {
-  type: 'scene' | 'infographic' | 'summary';
+  type: 'scene' | 'infographic' | 'summary' | 'video';
   location: string;
   timestamp: string;
   artStyle?: string;
@@ -134,10 +135,8 @@ class R2UploadService {
 
       await this.s3Client!.send(command);
 
-      // Construct public URL (if bucket is public) or return key for later retrieval
-      // Note: R2 public URLs follow pattern: https://pub-<bucket-id>.r2.dev/<key>
-      // For private buckets, you'd need to generate signed URLs
-      const publicUrl = `https://${R2_BUCKET_NAME}.r2.dev/${key}`;
+      // Construct public URL using custom domain
+      const publicUrl = `${R2_PUBLIC_URL}/${key}`;
 
       console.log('✅ Image uploaded successfully to R2');
       console.log(`   URL: ${publicUrl}`);
@@ -149,6 +148,103 @@ class R2UploadService {
       };
     } catch (error) {
       console.error('❌ Failed to upload image to R2:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      };
+    }
+  }
+
+  /**
+   * Upload video to R2 by downloading from URL and re-uploading
+   * @param videoUrl - URL of the video to download and upload
+   * @param metadata - Additional metadata
+   * @returns Upload result with URL and key
+   */
+  public async uploadVideo(
+    videoUrl: string,
+    metadata: UploadMetadata
+  ): Promise<UploadResult> {
+    if (!this.isReady()) {
+      console.warn('⚠️ R2 upload skipped - service not configured');
+      return {
+        success: false,
+        error: 'R2 upload service not configured',
+      };
+    }
+
+    try {
+      console.log('📤 Downloading and uploading video to R2...');
+      console.log(`   Source URL: ${videoUrl}`);
+
+      // Download video from URL
+      // Note: In React Native, we can't use blob.arrayBuffer(), so we read as base64
+      const response = await fetch(videoUrl);
+      if (!response.ok) {
+        throw new Error(`Failed to download video: ${response.statusText}`);
+      }
+
+      // Get video as blob
+      const videoBlob = await response.blob();
+      
+      // Convert blob to buffer using FileReader (React Native compatible)
+      const videoBuffer = await new Promise<Buffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (reader.result) {
+            // Convert base64 data URL to buffer
+            const base64 = (reader.result as string).split(',')[1];
+            resolve(Buffer.from(base64, 'base64'));
+          } else {
+            reject(new Error('Failed to read video blob'));
+          }
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(videoBlob);
+      });
+
+      // Generate unique key
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const sanitizedLocation = metadata.location.replace(/[^a-zA-Z0-9-_]/g, '-').toLowerCase();
+      const randomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+      const key = `weather-ai/${metadata.type}-${sanitizedLocation}-${timestamp}-${randomCode}.mp4`;
+
+      // Prepare metadata for S3
+      const s3Metadata: Record<string, string> = {};
+      Object.entries(metadata).forEach(([k, v]) => {
+        if (v !== undefined) {
+          const sanitizedKey = k.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+          s3Metadata[sanitizedKey] = String(v);
+        }
+      });
+
+      console.log(`   Key: ${key}`);
+      console.log(`   Size: ${(videoBuffer.length / 1024 / 1024).toFixed(2)} MB`);
+
+      // Upload to R2
+      const command = new PutObjectCommand({
+        Bucket: R2_BUCKET_NAME!,
+        Key: key,
+        Body: videoBuffer,
+        ContentType: 'video/mp4',
+        Metadata: s3Metadata,
+      });
+
+      await this.s3Client!.send(command);
+
+      // Construct public URL using custom domain
+      const publicUrl = `${R2_PUBLIC_URL}/${key}`;
+
+      console.log('✅ Video uploaded successfully to R2');
+      console.log(`   URL: ${publicUrl}`);
+
+      return {
+        success: true,
+        url: publicUrl,
+        key,
+      };
+    } catch (error) {
+      console.error('❌ Failed to upload video to R2:', error);
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',

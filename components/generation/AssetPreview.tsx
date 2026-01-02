@@ -8,7 +8,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -24,7 +24,27 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Video, ResizeMode } from 'expo-av';
 import { AssetType } from './AssetTypeIndicator';
+
+// Witty weather-themed status messages for video generation
+const VIDEO_GENERATION_MESSAGES = [
+  '☁️ Gathering clouds of creativity...',
+  '🌤️ Forecasting your perfect video...',
+  '⛈️ Brewing up something special...',
+  '🌈 Adding a splash of sunshine...',
+  '❄️ Letting the forecast crystalize...',
+  '🌪️ Whipping up weather wisdom...',
+  '☀️ Brightening up your forecast...',
+  '🌧️ Sprinkling in some details...',
+  '⚡ Charging up the atmosphere...',
+  '🌨️ Cooling down the render farm...',
+  '🌡️ Checking the temperature...',
+  '💨 Riding the jet stream...',
+  '🌙 Consulting the almanac...',
+  '⭐ Aligning the weather satellites...',
+  '🌊 Making waves in production...',
+];
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const PREVIEW_WIDTH = SCREEN_WIDTH - 40;
@@ -38,27 +58,63 @@ interface AssetPreviewProps {
     mimeType: string;
   } | null;
   textContent?: string | null;
+  videoUrl?: string | null;
   isLoading?: boolean;
   locationName?: string;
+  customHeight?: number; // Optional custom height override
 }
 
 export function AssetPreview({
   assetType,
   imageData,
   textContent,
+  videoUrl,
   isLoading = false,
   locationName,
+  customHeight,
 }: AssetPreviewProps) {
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+  const videoRef = useRef<Video>(null);
 
-  // Determine preview height based on asset type
-  const previewHeight = assetType === 'summary' ? PREVIEW_HEIGHT_TEXT : PREVIEW_HEIGHT_IMAGE;
+  // Video generation progress tracking
+  const [elapsedTime, setElapsedTime] = useState(0);
+  const [currentMessageIndex, setCurrentMessageIndex] = useState(0);
+
+  // Timer for elapsed time (updates every second when generating video)
+  useEffect(() => {
+    if (isLoading && assetType === 'video') {
+      setElapsedTime(0);
+      setCurrentMessageIndex(0);
+      
+      const timer = setInterval(() => {
+        setElapsedTime(prev => prev + 1);
+      }, 1000);
+
+      return () => clearInterval(timer);
+    }
+  }, [isLoading, assetType]);
+
+  // Rotate status messages every 10 seconds when generating video
+  useEffect(() => {
+    if (isLoading && assetType === 'video') {
+      const messageRotation = setInterval(() => {
+        setCurrentMessageIndex(prev => (prev + 1) % VIDEO_GENERATION_MESSAGES.length);
+      }, 10000);
+
+      return () => clearInterval(messageRotation);
+    }
+  }, [isLoading, assetType]);
+
+  // Determine preview height based on asset type or custom height
+  const previewHeight = customHeight || (assetType === 'summary' ? PREVIEW_HEIGHT_TEXT : PREVIEW_HEIGHT_IMAGE);
 
   // Check if there's content to show
-  const hasContent = (assetType === 'scene' || assetType === 'infographic') 
+  const hasContent = assetType === 'video' 
+    ? !!videoUrl
+    : (assetType === 'scene' || assetType === 'infographic') 
     ? !!imageData 
     : !!textContent;
 
@@ -112,6 +168,13 @@ export function AssetPreview({
           message: textContent,
           title: 'Weather Summary',
         });
+      } else if (assetType === 'video' && videoUrl) {
+        // Share video URL
+        await Share.share({
+          url: videoUrl,
+          title: 'Weather Forecast Video',
+          message: `Weather forecast for ${locationName || 'your location'}`,
+        });
       } else if (imageData) {
         // Share image
         const extension = imageData.mimeType === 'image/jpeg' ? 'jpg' : 'png';
@@ -146,7 +209,7 @@ export function AssetPreview({
     } finally {
       setIsSharing(false);
     }
-  }, [assetType, textContent, imageData, locationName, isSharing]);
+  }, [assetType, textContent, imageData, videoUrl, locationName, isSharing]);
 
   // Placeholder content
   const renderPlaceholder = () => {
@@ -165,6 +228,11 @@ export function AssetPreview({
         icon: 'bar-chart-outline' as const,
         title: 'Weather Infographic',
         subtitle: 'Generate a shareable infographic',
+      },
+      video: {
+        icon: 'videocam-outline' as const,
+        title: 'Weather Forecast Video',
+        subtitle: 'Generate a video with an AI weather forecaster',
       },
     };
 
@@ -196,6 +264,21 @@ export function AssetPreview({
       ],
     };
 
+    if (assetType === 'video' && videoUrl) {
+      return (
+        <Animated.View style={[styles.fullScreenContent, animatedStyle]}>
+          <Video
+            ref={videoRef}
+            source={{ uri: videoUrl }}
+            style={styles.fullScreenVideo}
+            useNativeControls
+            resizeMode={ResizeMode.CONTAIN}
+            shouldPlay
+          />
+        </Animated.View>
+      );
+    }
+
     if ((assetType === 'scene' || assetType === 'infographic') && imageData) {
       return (
         <Animated.View style={[styles.fullScreenContent, animatedStyle]}>
@@ -225,15 +308,95 @@ export function AssetPreview({
     return null;
   };
 
+  // Format elapsed time as MM:SS
+  const formatElapsedTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
   // Loading state
   if (isLoading) {
+    const isVideoGeneration = assetType === 'video';
+    const statusMessage = isVideoGeneration 
+      ? VIDEO_GENERATION_MESSAGES[currentMessageIndex]
+      : 'Generating...';
+
     return (
       <View style={[styles.container, { height: previewHeight }]}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#007AFF" />
-          <Text style={styles.loadingText}>Generating...</Text>
+          {isVideoGeneration && (
+            <Text style={styles.elapsedTimeText}>{formatElapsedTime(elapsedTime)}</Text>
+          )}
+          <Text style={styles.loadingText}>{statusMessage}</Text>
         </View>
       </View>
+    );
+  }
+
+  // Video preview
+  if (assetType === 'video' && videoUrl) {
+    return (
+      <>
+        <Pressable 
+          style={[styles.container, { height: previewHeight }]}
+          onPress={openFullScreen}
+        >
+          {/* Static video preview (no controls, paused) */}
+          <Video
+            source={{ uri: videoUrl }}
+            style={styles.videoPreview}
+            resizeMode={ResizeMode.CONTAIN}
+            shouldPlay={false}
+            isLooping={false}
+          />
+          {/* Large play button overlay */}
+          <View style={styles.videoPlayOverlay}>
+            <View style={styles.videoPlayButton}>
+              <Ionicons name="play" size={48} color="#fff" />
+            </View>
+            <Text style={styles.videoPlayText}>Tap to play</Text>
+          </View>
+        </Pressable>
+
+        {/* Full screen modal */}
+        <Modal
+          visible={isFullScreen}
+          transparent
+          animationType="none"
+          statusBarTranslucent
+          onRequestClose={closeFullScreen}
+        >
+          <Pressable style={styles.fullScreenOverlay} onPress={closeFullScreen}>
+            {/* Share button at top */}
+            <View style={styles.fullScreenHeader}>
+              <Pressable 
+                style={styles.fullScreenShareButton}
+                onPress={handleShare}
+                disabled={isSharing}
+              >
+                {isSharing ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="share-outline" size={20} color="#fff" />
+                    <Text style={styles.fullScreenShareText}>Share</Text>
+                  </>
+                )}
+              </Pressable>
+              <Pressable style={styles.fullScreenCloseButton} onPress={closeFullScreen}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </Pressable>
+            </View>
+            
+            {renderFullScreenContent()}
+            
+            {/* Tap to close hint */}
+            <Text style={styles.tapToCloseHint}>Tap anywhere to close</Text>
+          </Pressable>
+        </Modal>
+      </>
     );
   }
 
@@ -414,6 +577,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  elapsedTimeText: {
+    marginTop: 16,
+    fontSize: 32,
+    fontWeight: '700',
+    color: '#007AFF',
+    fontVariant: ['tabular-nums'],
+  },
   loadingText: {
     marginTop: 12,
     fontSize: 16,
@@ -497,6 +667,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   fullScreenImage: {
+    width: '100%',
+    height: '100%',
+  },
+  videoPreview: {
+    width: '100%',
+    height: '100%',
+  },
+  videoPlayOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+  },
+  videoPlayButton: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: 'rgba(0,122,255,0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  videoPlayText: {
+    marginTop: 16,
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  fullScreenVideo: {
     width: '100%',
     height: '100%',
   },

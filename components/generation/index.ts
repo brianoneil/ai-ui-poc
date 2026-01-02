@@ -13,4 +13,6 @@ export type { WeatherSceneConfigState } from './WeatherSceneConfig';
 export { WeatherSummaryConfig } from './WeatherSummaryConfig';
 export { InfographicConfig } from './InfographicConfig';
 export type { InfographicConfigState } from './InfographicConfig';
+export { WeatherVideoConfig } from './WeatherVideoConfig';
+export type { WeatherVideoConfigState } from './WeatherVideoConfig';
 

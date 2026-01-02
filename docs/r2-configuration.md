@@ -36,6 +36,7 @@ EXPO_PUBLIC_R2_ACCOUNT_ID=your_account_id_here
 EXPO_PUBLIC_R2_ACCESS_KEY_ID=your_access_key_id_here
 EXPO_PUBLIC_R2_SECRET_ACCESS_KEY=your_secret_access_key_here
 EXPO_PUBLIC_R2_BUCKET_NAME=your_bucket_name_here
+EXPO_PUBLIC_R2_PUBLIC_URL=https://your-custom-domain.com  # Optional: custom domain for public access (defaults to https://brainivylabs.com)
 ```
 
 ### 4. Configure for EAS Builds
@@ -47,6 +48,7 @@ eas secret:create --scope project --name EXPO_PUBLIC_R2_ACCOUNT_ID --value "your
 eas secret:create --scope project --name EXPO_PUBLIC_R2_ACCESS_KEY_ID --value "your_access_key_id" --type string --visibility sensitive
 eas secret:create --scope project --name EXPO_PUBLIC_R2_SECRET_ACCESS_KEY --value "your_secret_access_key" --type string --visibility sensitive
 eas secret:create --scope project --name EXPO_PUBLIC_R2_BUCKET_NAME --value "your_bucket_name" --type string --visibility sensitive
+eas secret:create --scope project --name EXPO_PUBLIC_R2_PUBLIC_URL --value "https://your-custom-domain.com" --type string
 ```
 
 The environment variables are already configured in `eas.json` to pick these up.

@@ -42,20 +42,25 @@ export async function fetchWithRetry(
       
       // Check if it's a timeout error
       const isTimeout = error instanceof Error && 
-        (error.name === 'AbortError' || error.message.includes('timeout'));
+        (error.name === 'AbortError' || error.message.includes('timeout') || error.message.includes('aborted'));
       
       // Check if it's a network error
       const isNetworkError = error instanceof Error && 
         (error.message.includes('network') || error.message.includes('Failed to fetch'));
       
-      // Log the attempt
+      // Log the attempt with more details
+      const errorType = isTimeout ? 'TIMEOUT' : isNetworkError ? 'NETWORK' : 'OTHER';
       if (attempt < retries) {
-        console.log(`[fetchWithRetry] Attempt ${attempt + 1} failed: ${error instanceof Error ? error.message : 'Unknown error'}. Retrying in ${retryDelay}ms...`);
+        console.log(`[fetchWithRetry] Attempt ${attempt + 1} failed (${errorType}): ${error instanceof Error ? error.message : 'Unknown error'}. Retrying in ${retryDelay}ms...`);
+        console.log(`   URL: ${url.substring(0, 100)}...`);
+        console.log(`   Timeout setting: ${timeout}ms`);
         
         // Wait before retrying
         await new Promise(resolve => setTimeout(resolve, retryDelay));
       } else {
         console.warn(`[fetchWithRetry] All ${retries + 1} attempts failed for ${url}`);
+        console.warn(`   Error type: ${errorType}`);
+        console.warn(`   Last error: ${error instanceof Error ? error.message : 'Unknown'}`);
       }
       
       // If it's not a timeout or network error, don't retry
