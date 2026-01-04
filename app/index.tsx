@@ -13,17 +13,20 @@ import {
   WeatherSummaryConfig,
   InfographicConfig,
   WeatherVideoConfig,
+  SponsoredAssetConfig,
   ASSET_TYPES,
 } from '@/components/generation';
-import type { AssetType, InfographicConfigState, WeatherSceneConfigState, WeatherVideoConfigState } from '@/components/generation';
+import type { AssetType, InfographicConfigState, WeatherSceneConfigState, WeatherVideoConfigState, SponsoredAssetConfigState } from '@/components/generation';
 import { useWeather } from '@/hooks/useWeather';
 import { generateWeatherScene, setImageStyle, setHolidayTheme, CurrentConditionsForScene } from '@/services/geminiImageService';
 import { generateWeatherSummary, SummaryStyle } from '@/services/weatherSummaryService';
 import { generateWeatherInfographic } from '@/services/infographicImageService';
 import { heygenVideoService } from '@/services/heygenVideoService';
 import { r2UploadService } from '@/services/r2UploadService';
+import { generateSponsoredAsset, type SponsoredAssetElement, type WeatherContext } from '@/services/sponsoredAssetService';
+import { fetchCurrentConditions, type CurrentConditionsData } from '@/services/currentConditionsService';
 import { getPrimaryLandmark } from '@/utils/landmarkSuggestions';
-import { useRef, useState, useCallback, useEffect } from 'react';
+import { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import {
   ActionSheetIOS,
   Alert,
@@ -117,6 +120,44 @@ export default function Index() {
     scriptIsEdited: false,
   });
 
+  // Sponsored Asset config state
+  const [sponsoredConfig, setSponsoredConfig] = useState<SponsoredAssetConfigState>({
+    sponsorEnabled: false,
+    sponsorPlacement: 'top-left',
+    sponsorSize: 'medium',
+    sponsorImageUri: null,
+    ctaEnabled: false,
+    ctaPlacement: 'middle-center',
+    ctaSize: 'medium',
+    ctaText: '',
+    altLocationsEnabled: false,
+    altLocationsPlacement: 'bottom-left',
+    altLocationsSize: 'small',
+    alternativeLocations: [],
+    altLocationGeocode: '',
+    weatherEnabled: true,
+    weatherPlacement: 'top-right',
+    weatherSize: 'small',
+    locationEnabled: true,
+    locationPlacement: 'top-left',
+    locationSize: 'medium',
+    destinationViewEnabled: false,
+    destinationViewPlacement: 'middle-center',
+    destinationViewSize: 'large',
+    destinationViewStyle: 'phone',
+    backgroundFocus: 'current',
+    timeOfDayOverride: 'auto',
+    backgroundStyle: 'weather-scene',
+    mood: '',
+    colorScheme: '',
+  });
+
+  // Generated sponsored asset
+  const [generatedSponsoredAsset, setGeneratedSponsoredAsset] = useState<{ imageData: string; mimeType: string } | null>(null);
+  
+  // Alternative location state
+  const [altLocationWeather, setAltLocationWeather] = useState<CurrentConditionsData | null>(null);
+
   // Initialize with current location on mount
   useEffect(() => {
     const initLocation = async () => {
@@ -172,8 +213,11 @@ export default function Index() {
     setGeneratedSummary(null);
     setGeneratedInfographic(null);
     setGeneratedVideoUrl(null);
+    setGeneratedSponsoredAsset(null);
+    setAltLocationWeather(null);
+    setAltLocationGraphic(null);
     // Also reset video script since it's location-specific
-    setVideoConfig(prev => ({ ...prev, script: null, scriptIsEdited: false }));
+    setVideoConfig(prev => ({ ...prev, currentScript: null, upNextScript: null, weekAheadScript: null, scriptIsEdited: false }));
   }, [setGeocode]);
 
   // Update scene config
@@ -359,8 +403,10 @@ export default function Index() {
         return { imageData: generatedInfographic, textContent: null, videoUrl: null };
       case 'video':
         return { imageData: null, textContent: null, videoUrl: generatedVideoUrl };
+      case 'sponsored':
+        return { imageData: generatedSponsoredAsset, textContent: null, videoUrl: null };
     }
-  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic, generatedVideoUrl]);
+  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic, generatedVideoUrl, generatedSponsoredAsset]);
 
   // Handle share
   const handleShare = useCallback(async () => {
@@ -425,8 +471,10 @@ export default function Index() {
         return !!generatedInfographic;
       case 'video':
         return !!generatedVideoUrl;
+      case 'sponsored':
+        return !!generatedSponsoredAsset;
     }
-  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic, generatedVideoUrl]);
+  }, [currentAssetType, generatedScene, generatedSummary, generatedInfographic, generatedVideoUrl, generatedSponsoredAsset]);
 
   // Update infographic config
   const handleInfographicConfigChange = useCallback((updates: Partial<InfographicConfigState>) => {
@@ -437,6 +485,208 @@ export default function Index() {
   const handleVideoConfigChange = useCallback((updates: Partial<WeatherVideoConfigState>) => {
     setVideoConfig(prev => ({ ...prev, ...updates }));
   }, []);
+
+  // Update sponsored asset config
+  const handleSponsoredConfigChange = useCallback((updates: Partial<SponsoredAssetConfigState>) => {
+    setSponsoredConfig(prev => ({ ...prev, ...updates }));
+  }, []);
+
+  // Handle adding alternative location
+  const handleAddAltLocation = useCallback(async (geocode: string, name: string) => {
+    console.log(`🌍 Fetching weather for alt location: ${name} (${geocode})`);
+    
+    try {
+      // Fetch weather for alt location
+      const weather = await fetchCurrentConditions(geocode);
+      setAltLocationWeather(weather);
+      console.log('✅ Alt location weather fetched:', {
+        temp: weather.temperature,
+        condition: weather.conditionText,
+      });
+
+      // Update the alternative location in sponsoredConfig with weather data
+      setSponsoredConfig(prev => ({
+        ...prev,
+        alternativeLocations: prev.alternativeLocations.map(loc =>
+          loc.name === name
+            ? {
+                ...loc,
+                weather: {
+                  temperature: weather.temperature,
+                  condition: weather.conditionText,
+                  isDay: weather.isDay,
+                  dayOrNight: weather.dayOrNight,
+                  validTimeLocal: weather.validTimeLocal,
+                  // Note: Current conditions doesn't have high/low, would need daily forecast
+                },
+              }
+            : loc
+        ),
+      }));
+
+      // Note: Weather bug will be generated as part of the main sponsored asset
+      // No separate graphic needed
+    } catch (error) {
+      console.error('Failed to fetch alt location weather:', error);
+      Alert.alert('Error', 'Failed to fetch weather for alternative location');
+    }
+  }, []);
+
+  // Create weather context for sponsored asset config (for AI CTA generation)
+  const sponsoredWeatherContext = useMemo<WeatherContext | undefined>(() => {
+    if (!currentConditions) return undefined;
+
+    const hour = new Date().getHours();
+    let timeOfDay: 'morning' | 'afternoon' | 'evening' | 'night';
+    if (hour >= 5 && hour < 12) timeOfDay = 'morning';
+    else if (hour >= 12 && hour < 17) timeOfDay = 'afternoon';
+    else if (hour >= 17 && hour < 21) timeOfDay = 'evening';
+    else timeOfDay = 'night';
+
+    return {
+      temperature: currentConditions.temperature,
+      condition: currentConditions.conditionText,
+      location: locationName,
+      timeOfDay,
+      isDay: currentConditions.isDay,
+    };
+  }, [currentConditions, locationName]);
+
+  // Generate sponsored asset
+  const handleGenerateSponsoredAsset = useCallback(async () => {
+    if (!currentConditions) {
+      Alert.alert('Error', 'Weather data not available');
+      return;
+    }
+
+    setCurrentAssetType('sponsored');
+    setIsGenerating(true);
+    try {
+      // Determine time of day
+      const hour = new Date().getHours();
+      let timeOfDay: 'morning' | 'afternoon' | 'evening' | 'night';
+      if (hour >= 5 && hour < 12) timeOfDay = 'morning';
+      else if (hour >= 12 && hour < 17) timeOfDay = 'afternoon';
+      else if (hour >= 17 && hour < 21) timeOfDay = 'evening';
+      else timeOfDay = 'night';
+
+      // Build weather context
+      const weatherContext: WeatherContext = {
+        temperature: currentConditions.temperature,
+        condition: currentConditions.conditionText,
+        location: locationName,
+        timeOfDay,
+        isDay: currentConditions.isDay,
+      };
+
+      // Build elements array based on enabled items
+      const elements: SponsoredAssetElement[] = [];
+
+      if (sponsoredConfig.sponsorEnabled && sponsoredConfig.sponsorImageUri) {
+        elements.push({
+          type: 'sponsor',
+          placement: sponsoredConfig.sponsorPlacement,
+          imageUri: sponsoredConfig.sponsorImageUri,
+          size: sponsoredConfig.sponsorSize,
+        });
+      }
+
+      if (sponsoredConfig.ctaEnabled && sponsoredConfig.ctaText) {
+        elements.push({
+          type: 'cta',
+          placement: sponsoredConfig.ctaPlacement,
+          content: sponsoredConfig.ctaText,
+          size: sponsoredConfig.ctaSize,
+        });
+      }
+
+      if (sponsoredConfig.weatherEnabled) {
+        elements.push({
+          type: 'weather',
+          placement: sponsoredConfig.weatherPlacement,
+          size: sponsoredConfig.weatherSize,
+        });
+      }
+
+      if (sponsoredConfig.locationEnabled) {
+        elements.push({
+          type: 'location',
+          placement: sponsoredConfig.locationPlacement,
+          content: locationName,
+          size: sponsoredConfig.locationSize,
+        });
+      }
+
+      if (sponsoredConfig.destinationViewEnabled && sponsoredConfig.alternativeLocations.length > 0) {
+        elements.push({
+          type: 'destination-view',
+          placement: sponsoredConfig.destinationViewPlacement,
+          size: sponsoredConfig.destinationViewSize,
+          viewStyle: sponsoredConfig.destinationViewStyle,
+        });
+      }
+
+      // Alternative location weather bug
+      // Automatically include if destination view is enabled OR if explicitly enabled
+      if (sponsoredConfig.alternativeLocations.length > 0 && 
+          (sponsoredConfig.altLocationsEnabled || sponsoredConfig.destinationViewEnabled)) {
+        if (sponsoredConfig.destinationViewEnabled && !sponsoredConfig.altLocationsEnabled) {
+          console.log('📍 Auto-including weather bug for destination view');
+        }
+        console.log(`🌡️ Weather bug for ${sponsoredConfig.alternativeLocations[0].name} @ ${sponsoredConfig.altLocationsPlacement} (${sponsoredConfig.altLocationsSize})`);
+        elements.push({
+          type: 'alt-location',
+          placement: sponsoredConfig.altLocationsPlacement,
+          size: sponsoredConfig.altLocationsSize,
+        });
+      }
+
+      console.log('🎨 Generating sponsored asset with config:', {
+        elementsCount: elements.length,
+        elements: elements.map(e => `${e.type} @ ${e.placement}`),
+        backgroundStyle: sponsoredConfig.backgroundStyle,
+        hasAlternativeLocations: sponsoredConfig.alternativeLocations.length > 0,
+      });
+
+      const result = await generateSponsoredAsset({
+        elements,
+        backgroundStyle: sponsoredConfig.backgroundStyle,
+        backgroundFocus: sponsoredConfig.backgroundFocus,
+        timeOfDayOverride: sponsoredConfig.timeOfDayOverride,
+        weather: weatherContext,
+        alternativeLocations: sponsoredConfig.alternativeLocations,
+        mood: sponsoredConfig.mood || undefined,
+        colorScheme: sponsoredConfig.colorScheme || undefined,
+        aspectRatio: '9:16',
+      });
+
+      setGeneratedSponsoredAsset({ imageData: result.imageData, mimeType: result.mimeType });
+      console.log('✅ Sponsored asset generated and stored:', {
+        hasImageData: !!result.imageData,
+        imageDataLength: result.imageData?.length,
+        mimeType: result.mimeType,
+      });
+
+      // Upload to R2 (non-blocking)
+      r2UploadService.uploadImage(
+        result.imageData,
+        result.mimeType,
+        {
+          type: 'sponsored',
+          location: locationName,
+          timestamp: new Date().toISOString(),
+          backgroundStyle: sponsoredConfig.backgroundStyle,
+        }
+      ).catch(err => {
+        console.warn('R2 upload failed (non-critical):', err);
+      });
+    } catch (error) {
+      console.error('Failed to generate sponsored asset:', error);
+      Alert.alert('Error', 'Failed to generate sponsored asset');
+    } finally {
+      setIsGenerating(false);
+    }
+  }, [currentConditions, locationName, sponsoredConfig]);
 
   // Generate video script
   const handleGenerateScript = useCallback(async () => {
@@ -905,6 +1155,46 @@ export default function Index() {
               generatedAssets={{
                 hasWeatherScene: !!generatedScene,
               }}
+            />
+          </ScrollView>
+        </View>
+
+        {/* Sponsored Asset Page */}
+        <View style={[styles.page, { width: SCREEN_WIDTH }]}>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            {/* Preview */}
+            {(generatedSponsoredAsset || (isGenerating && currentAssetType === 'sponsored')) && (
+              <AssetPreview
+                assetType="scene"
+                imageData={generatedSponsoredAsset}
+                isLoading={isGenerating && currentAssetType === 'sponsored'}
+                locationName={locationName}
+              />
+            )}
+
+            {/* Generate Button */}
+            <Pressable
+              style={[styles.generateButton, isGenerating && styles.generateButtonDisabled]}
+              onPress={handleGenerateSponsoredAsset}
+              disabled={isGenerating}
+            >
+              <Ionicons name="business" size={20} color="#fff" />
+              <Text style={styles.generateButtonText}>
+                {isGenerating ? 'Generating Asset...' : generatedSponsoredAsset ? 'Regenerate Asset' : 'Generate Sponsored Asset'}
+              </Text>
+            </Pressable>
+
+            {/* Configuration */}
+            <SponsoredAssetConfig
+              config={sponsoredConfig}
+              onConfigChange={handleSponsoredConfigChange}
+              locationName={locationName}
+              weatherContext={sponsoredWeatherContext}
+              onAddAltLocation={handleAddAltLocation}
+              altLocationWeather={altLocationWeather ? {
+                temperature: altLocationWeather.temperature,
+                condition: altLocationWeather.conditionText,
+              } : null}
             />
           </ScrollView>
         </View>

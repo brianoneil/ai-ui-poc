@@ -7,7 +7,7 @@
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-export type AssetType = 'scene' | 'summary' | 'infographic' | 'video';
+export type AssetType = 'scene' | 'summary' | 'infographic' | 'video' | 'sponsored';
 
 export const ASSET_TYPES: Array<{
   id: AssetType;
@@ -18,6 +18,7 @@ export const ASSET_TYPES: Array<{
   { id: 'summary', name: 'Summary', emoji: '📝' },
   { id: 'infographic', name: 'Infographic', emoji: '📊' },
   { id: 'video', name: 'Video Forecast', emoji: '🎬' },
+  { id: 'sponsored', name: 'Sponsored Asset', emoji: '🏢' },
 ];
 
 interface AssetTypeIndicatorProps {

@@ -15,4 +15,6 @@ export { InfographicConfig } from './InfographicConfig';
 export type { InfographicConfigState } from './InfographicConfig';
 export { WeatherVideoConfig } from './WeatherVideoConfig';
 export type { WeatherVideoConfigState } from './WeatherVideoConfig';
+export { default as SponsoredAssetConfig } from './SponsoredAssetConfig';
+export type { SponsoredAssetConfigState } from './SponsoredAssetConfig';
 
